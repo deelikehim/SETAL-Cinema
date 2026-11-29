@@ -441,3 +441,18 @@ body:has(.title-feature) .title-feature{
   body:has(.title-feature) .title-feature{padding-top:clamp(13rem,34svh,22rem);gap:1.5rem}
   .title-feature .artwork-picks .cinema-rail>.grid{grid-auto-columns:clamp(9rem,42vw,13rem)}
 }
+
+.auth-screen.account-page{min-height:calc(100svh - 56px);background:#070708 url('/img/account-cinema.webp') center/cover no-repeat}
+.auth-screen.account-page:before{background:linear-gradient(110deg,#08080842,#0909096e 56%,#03030394);z-index:-1}
+.auth-screen .auth-box{width:min(100%,25rem);padding:clamp(1.45rem,5vw,2.6rem);border-radius:1.35rem;background:linear-gradient(135deg,#202023fa,#0b0b0df7);border:1px solid #ffffff32;box-shadow:0 24px 80px #0009}
+.auth-box .account-heading h1{font:700 clamp(2rem,5vw,2.8rem)/1.1 Inter,Arial,sans-serif;letter-spacing:-.045em;margin:.3rem 0 1.5rem}
+.auth-box .access-panel{margin:0}.auth-box .access-panel label{gap:.45rem;font-weight:600;font-size:.93rem}
+.auth-box .access-panel input{background:#101012;border:1px solid #525255;min-height:3rem;color:white}
+.auth-box .access-panel input:focus-visible{outline:2px solid #ff515e;outline-offset:2px}
+.auth-box .access-panel .primary{background:#b8172d;color:white;border:0;min-height:3rem;border-radius:.65rem;margin-top:.9rem}
+.auth-box .account-tabs{margin:1rem 0 0;padding:1rem 0 0;background:transparent;border-radius:0;border-top:1px solid #ffffff26;align-items:center;flex-wrap:wrap}
+.auth-box .account-tabs button{color:#e6e4e5;font-size:.9rem;text-decoration:underline;text-underline-offset:.25em}
+.member-totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.65rem;margin:1rem 0}
+.member-totals div{background:#19191b;border:1px solid #ffffff26;border-radius:.8rem;padding:1rem}
+.member-totals strong,.member-totals span{display:block}.member-totals strong{font-size:2rem}.member-totals span{color:#ceced1;font-size:.85rem}
+[data-next][hidden]{display:none}
