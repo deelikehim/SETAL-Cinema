@@ -222,6 +222,8 @@ async function initAuth(db){
     "CREATE TABLE IF NOT EXISTS sc_memberships (account TEXT PRIMARY KEY,plan TEXT NOT NULL CHECK(plan IN ('Free','Pro')),changed_by TEXT NOT NULL,changed_at INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS sc_notices (account TEXT NOT NULL,kind TEXT NOT NULL,seen INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(account,kind))",
     "CREATE TRIGGER IF NOT EXISTS sc_welcome AFTER INSERT ON sc_login_accounts BEGIN INSERT OR IGNORE INTO sc_notices(account,kind) VALUES(NEW.id,'welcome'); END",
+    'CREATE TABLE IF NOT EXISTS sc_presence (tab TEXT PRIMARY KEY,account TEXT,seen INTEGER NOT NULL)',
+    'CREATE INDEX IF NOT EXISTS sc_presence_seen ON sc_presence(seen)',
     'CREATE TABLE IF NOT EXISTS sc_login_sessions (token TEXT PRIMARY KEY,owner TEXT NOT NULL,expires INTEGER NOT NULL)',
     'CREATE TABLE IF NOT EXISTS sc_legacy_claims (token TEXT PRIMARY KEY,owner TEXT NOT NULL,email TEXT NOT NULL,expires INTEGER NOT NULL)',
     'CREATE TABLE IF NOT EXISTS sc_owner_links (account TEXT PRIMARY KEY,owner TEXT UNIQUE NOT NULL)',
@@ -351,8 +353,13 @@ async function accountSupport(request,env,url){
   if(url.pathname!=='/api/manage'||!isManager(user,env))return authJson({},403);
   if(request.method==='GET'){
     const email=(url.searchParams.get('email')||'').trim();
-    const rows=await db.prepare("SELECT a.id,a.email,a.name,a.method,COALESCE(m.plan,'Free') AS plan FROM sc_login_accounts a LEFT JOIN sc_memberships m ON m.account=a.id WHERE lower(a.email)=lower(?) LIMIT 10").bind(email).all();
-    return authJson({accounts:rows.results});
+    const after=url.searchParams.get('after')||'';
+    const [totals,rows]=await db.batch([
+      db.prepare('SELECT (SELECT COUNT(*) FROM sc_login_accounts) AS registered, COUNT(DISTINCT account) AS active,COUNT(CASE WHEN account IS NULL THEN 1 END) AS guests FROM sc_presence WHERE seen>=?').bind(Date.now()-300000),
+      db.prepare("SELECT a.id,a.email,a.name,a.method,COALESCE(m.plan,'Free') AS plan FROM sc_login_accounts a LEFT JOIN sc_memberships m ON m.account=a.id WHERE a.id>? AND (?='' OR lower(a.email)=lower(?)) ORDER BY a.id LIMIT 26").bind(after,email,email)
+    ]);
+    const accounts=rows.results.slice(0,25);
+    return authJson({accounts,totals:totals.results[0],next:rows.results.length>25?accounts[24].id:null});
   }
   if(!post)return authJson({},405);
   const input=await request.json().catch(()=>null);
@@ -439,6 +446,18 @@ async function viewerLibrary(request,env){
 export default {
   async fetch(request,env){
     const url=new URL(request.url);
+    if(url.pathname==='/api/presence'){
+      if(request.method!=='POST'||request.headers.get('Origin')!==url.origin)return authJson({},403);
+      const tab=request.headers.get('X-SCinema-Visit')||'';
+      if(!/^[0-9a-f-]{36}$/.test(tab))return authJson({},400);
+      await initAuth(env.DB);
+      const identity=await sessionIdentity(request,env),now=Date.now();
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM sc_presence WHERE seen<?').bind(now-300000),
+        env.DB.prepare('INSERT OR REPLACE INTO sc_presence(tab,account,seen) VALUES(?,?,?)').bind(tab,identity?.accountId||null,now)
+      ]);
+      return new Response(null,{status:204});
+    }
     if(['/api/manage','/api/notifications'].includes(url.pathname))return accountSupport(request,env,url);
     if(url.pathname.startsWith('/api/auth/'))return authRoute(request,env,url.pathname.slice(10));
     if(url.pathname==='/api/discover' && request.method==='GET'){
@@ -463,7 +482,26 @@ export default {
     if(url.pathname==='/api/library')return viewerLibrary(request,env);
     if(request.method!=='GET' && request.method!=='HEAD')return new Response(null,{status:405});
     if(['/api/cinebase/subtitles','/api/cinebase/season'].includes(url.pathname))return mediaExtras(url,env);
-    if(['/api/cinebase/options','/api/cinebase/stream','/api/cinebase/download'].includes(url.pathname))return cinebase(url,request,env);
+    if(url.pathname==='/api/cinebase/playback-status'||url.pathname==='/api/cinebase/stream'){
+      const attempt=url.searchParams.get('attempt')||'';
+      const valid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(attempt);
+      const lookup=url.pathname.endsWith('/playback-status');
+      if(lookup&&!valid)return authJson({},400);
+      const result=lookup?null:await cinebase(url,request,env);
+      if(valid&&(lookup||!result.ok)){
+        try{
+          const db=env.DB,now=Date.now();
+          await db.prepare('CREATE TABLE IF NOT EXISTS sc_playback_errors(attempt TEXT PRIMARY KEY,status INTEGER,expires INTEGER)').run();
+          if(lookup){
+            const row=await db.prepare('SELECT status FROM sc_playback_errors WHERE attempt=? AND expires>?').bind(attempt,now).first();
+            return authJson({status:row?.status||null});
+          }
+          await db.batch([db.prepare('DELETE FROM sc_playback_errors WHERE expires<=?').bind(now),db.prepare('INSERT OR REPLACE INTO sc_playback_errors VALUES(?,?,?)').bind(attempt,result.status,now+300000)]);
+        }catch{if(lookup)return authJson({},503)}
+      }
+      return result;
+    }
+    if(['/api/cinebase/options','/api/cinebase/download'].includes(url.pathname))return cinebase(url,request,env);
     if(url.pathname==='/api/fixtures')return fixturesApi(url);
     if(url.pathname==='/api/sports/feed'){
       const action=url.searchParams.get('action');
@@ -520,6 +558,7 @@ export default {
       const asset=await env.ASSETS.fetch(request);
       if(asset.status!==404)return asset;
     }
+    if(url.pathname==='/img/account-cinema.webp')return new Response(Uint8Array.from(atob(accountArtwork),c=>c.charCodeAt(0)),{headers:{'Content-Type':'image/webp','Cache-Control':'public, max-age=86400'}});
     const page=pages[url.pathname==='/'?'/index.html':url.pathname];
     if(page)return new Response(page.body,{headers:{'Content-Type':page.type}});
     const image=images[url.pathname];
