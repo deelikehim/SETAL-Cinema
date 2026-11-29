@@ -20,7 +20,7 @@ for(const list of Object.values(JSON.parse(pages['/catalog.json'].body))){
 fs.mkdirSync('dist/server',{recursive:true});
 fs.mkdirSync('dist/.openai',{recursive:true});
 fs.copyFileSync('.openai/hosting.json','dist/.openai/hosting.json');
-fs.writeFileSync('dist/server/index.js','const pages='+JSON.stringify(pages)+';\nconst images='+JSON.stringify(images)+';\n'+'const leagueMap='+leagueMap+'; const sportsSnapshot='+sportsSnapshot+'; const archivedReport='+archivedReport+';\n'+fs.readFileSync('worker/fixtures.js','utf8')+'\n'+fs.readFileSync('worker/handler.js','utf8'));
+fs.writeFileSync('dist/server/index.js','const accountArtwork='+JSON.stringify(fs.readFileSync(client+'img/account-cinema.webp').toString('base64'))+';\nconst pages='+JSON.stringify(pages)+';\nconst images='+JSON.stringify(images)+';\n'+'const leagueMap='+leagueMap+'; const sportsSnapshot='+sportsSnapshot+'; const archivedReport='+archivedReport+';\n'+fs.readFileSync('worker/fixtures.js','utf8')+'\n'+fs.readFileSync('worker/handler.js','utf8'));
 
 fs.mkdirSync(client+'sports',{recursive:true});
 for(const name of ['leagues','snapshot'])fs.copyFileSync('sports/'+name+'.json',client+'sports/'+name+'.json');
