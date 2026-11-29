@@ -18,7 +18,8 @@ const cached=await fetch('/catalog.json').then(r=>r.json()), records=new Map(), 
 let home=cached.home,feature=0,genre='All',epoch=0,timer,results=[],lastQuery='',searchState='',lookup=0;
 const remember=x=>{const recordKey=x?.catalogKey||x?.subjectId;if(!recordKey)return;let old=records.get(String(recordKey))||{};records.set(String(recordKey),{...old,...x,detailPath:x.detailPath||old.detailPath})};
 [...cached.worldCinema,...cached.nollywood,...cached.bollywood,...cached.africa,...cached.asia,...cached.search,...home].forEach(remember);
-const featured=['Zootopia 2','Wednesday','Stranger Things','The Lord of the Rings: The Rings of Power','Kingdom of the Planet of the Apes'].map(title=>home.find(x=>x.title===title)).filter(Boolean),synopses={'Kingdom of the Planet of the Apes':'Generations after Caesar, a young ape sets out on a journey that will reshape the future of apes and humans alike.','Wednesday':'At Nevermore Academy, Wednesday Addams follows a trail of strange murders while learning to master her psychic gifts.','Stranger Things':'In Hawkins, Indiana, a missing boy leads his friends into a mystery that reaches far beyond their quiet town.','The Lord of the Rings: The Rings of Power':'Across Middle-earth, an ancient evil begins to stir as unlikely allies face a rising darkness.'};
+let featured=[];
+const synopses={'Kingdom of the Planet of the Apes':'Generations after Caesar, a young ape sets out on a journey that will reshape the future of apes and humans alike.','Wednesday':'At Nevermore Academy, Wednesday Addams follows a trail of strange murders while learning to master her psychic gifts.','Stranger Things':'In Hawkins, Indiana, a missing boy leads his friends into a mystery that reaches far beyond their quiet town.','The Lord of the Rings: The Rings of Power':'Across Middle-earth, an ancient evil begins to stir as unlikely allies face a rising darkness.'};
 Object.assign(synopses,{
   'Zootopia 2':'Judy Hopps and Nick Wilde follow a mysterious reptile into unfamiliar corners of Zootopia.',
   'GOAT':'A young goat earns a shot at playing roarball alongside some of the fiercest animals in the sport.',
@@ -375,32 +376,13 @@ function scheduleSpotlight(){
 }
 function tintHomeArtwork(){
   const art=app.querySelector('.hero .stage-image, .hero .phone-art');
-  if(!art)return;
-  const hue=featured[feature]?.cover?.avgHueDark;
-  document.body.style.setProperty('--feature-color',/^#[a-f0-9]{6}$/i.test(hue)?hue:'#a12231');
-  function sample(){
-    if(!art.isConnected||!art.naturalWidth)return;
-    const canvas=document.createElement('canvas');
-    canvas.width=canvas.height=16;
-    const ctx=canvas.getContext('2d');
-    if(!ctx)return;
-    try{
-      ctx.drawImage(art,0,0,16,16);
-      const pixels=ctx.getImageData(0,0,16,16).data, bins=new Map();
-      for(let i=0;i<pixels.length;i+=4){
-        const r=pixels[i],g=pixels[i+1],b=pixels[i+2];
-        const high=Math.max(r,g,b),low=Math.min(r,g,b);
-        if(high<35||low>220)continue;
-        const key=[r>>6,g>>6,b>>6].join(',');
-        const bin=bins.get(key)||{weight:0,n:0,r:0,g:0,b:0};
-        bin.weight+=1+(high-low)/36;bin.n++;bin.r+=r;bin.g+=g;bin.b+=b;
-        bins.set(key,bin);
-      }
-      const dominant=[...bins.values()].sort((a,b)=>b.weight-a.weight)[0];
-      if(dominant)document.body.style.setProperty('--feature-color','rgb('+['r','g','b'].map(k=>Math.round(dominant[k]/dominant.n)).join(' ')+')');
-    }catch{/* Remote artwork can restrict pixel sampling. */}
-  }
-  if(art.complete)sample();else art.addEventListener('load',sample,{once:true});
+  const ambient=app.querySelector('.home-ambient');
+  if(!art||!ambient)return;
+  const sync=()=>{
+    if(art.isConnected)ambient.src=art.currentSrc||art.src;
+  };
+  sync();
+  art.addEventListener('load',sync,{once:true});
 }
 function showFeature(index){
   feature=index;
@@ -522,8 +504,21 @@ function newReleasesPage(){
     categoryFeature('new-releases',titles.slice(0,10))+
     grid(titles,'No 2026 releases are available yet.')+'</section>';
 }
+function homeSpotlight(){
+  const previous=featured[feature];
+  const pinned=home.find(x=>x.title==='Zootopia 2')||cached.home.find(x=>x.title==='Zootopia 2');
+  const premieres=releases2026([...records.values()]).filter(x=>Number(x.subjectType)===1&&pic(x));
+  const titles=new Map();
+  for(const movie of [pinned,...premieres]){
+    if(movie&&!titles.has(titleIdentity(movie)))titles.set(titleIdentity(movie),movie);
+    if(titles.size===5)break;
+  }
+  featured=[...titles.values()];
+  feature=Math.max(0,featured.findIndex(x=>previous&&id(x)===id(previous)));
+  return featured.length?hero(featured[feature],true):'';
+}
 function landing(){
-  app.innerHTML=phoneCategories+hero(featured[feature],true)+'<div class="body discover-shelves">'+
+  app.innerHTML='<div class="home-light" aria-hidden="true"><img class="home-ambient" alt=""></div>'+phoneCategories+homeSpotlight()+'<div class="body discover-shelves">'+
     shelf('Trending now',trendingMovies().filter(match).slice(0,18),'trending',true)+
     resumeRail()+picksRail()+rankedRail()+
     shelf('Movies',catalogByType(1).slice(0,50),'movies')+
@@ -943,6 +938,32 @@ function startingQuality(sources){
   });
   return selected;
 }
+async function explainPlaybackFailure(video,status){
+  const source=video.currentSrc||video.src;
+  const failure=video.error;
+  if(!failure||!source)return;
+  const entries=performance.getEntriesByName(source,'resource');
+  let code=entries.at(-1)?.responseStatus;
+  if(!code){
+    try{
+      const response=await fetch(source,{headers:{Range:'bytes=0-0'},cache:'no-store',signal:AbortSignal.timeout(10000)});
+      code=response.status;
+      await response.body?.cancel();
+    }catch{/* Keep a retry available for network failures. */}
+  }
+  if(!video.isConnected||video.error!==failure||(video.currentSrc||video.src)!==source)return;
+  const messages={
+    401:'The video provider denied access to this stream.',
+    402:'Streaming is unavailable because the site’s CineBase streaming credit is exhausted.',
+    403:'The video provider denied access to this stream.',
+    404:'This quality is unavailable. Try another quality.',
+    429:'The video provider is receiving too many requests. Try again later.'
+  };
+  const retry=document.createElement('button');
+  retry.type='button';retry.className='btn';retry.textContent='Retry playback';
+  retry.onclick=()=>{status.replaceChildren();video.load();startPlayer(video,status)};
+  status.replaceChildren(document.createTextNode((messages[code]||'This stream could not play. Try another quality or retry playback.')+' '),retry);
+}
 function startPlayer(video,status){
   video.onplaying=()=>{status.textContent=''};
   video.play().catch(error=>{
@@ -996,7 +1017,7 @@ if(tab==='downloads'&&viewer){
 }
 const initialQuality=startingQuality(sources);
 
-el.innerHTML='<h2>'+(tab==='downloads'?'Download options':tab==='watch'?'Player':'Title overview')+'</h2>'+(tab==='overview'?'<p>'+esc([x.title,year(x),x.countryName,tags(x).join(', ')].filter(Boolean).join(' · '))+'</p>':'')+(sources.length?(tab==='watch'?'<video preload="auto" controls playsinline src="'+esc(sources[initialQuality].url)+'">'+'</video>':'')+sources.map((v,i)=>tab==='watch'?'<button class="btn" data-quality="'+i+'" aria-pressed="'+(i===initialQuality)+'">'+esc(v.label)+'</button>':'<a class="btn" href="'+esc(v.url)+'" data-dl="'+i+'">Download · '+esc(v.label)+' · '+esc(fileSize(data.sizesMB?.[v.label]))+'</a>').join(''):'<p>No stream or download links are available for this selection.</p>');el.insertAdjacentHTML('beforeend','<p role="status" data-download-status></p>');const player=el.querySelector('video');if(player){if(viewer)trackProgress(player,x,Number(se),Number(ep));expandPlayer(player);viewingControls(player,x,data.seasons||[],Number(se),Number(ep));startPlayer(player,el.querySelector("[data-download-status]"));attachCaptions(player,query)}if(tab==='downloads')downloadSubtitles(el,query);if(series&&tab==='downloads'&&sources.length)seasonDownloads(el,query,data);if(player)player.onerror=()=>{el.querySelector('[data-download-status]').textContent='Playback failed for this quality. The provider may be unavailable or rate-limiting this video.'};el.onclick=e=>{let k=e.target.closest('[data-quality],[data-dl]');if(!k)return;if(k.dataset.quality!==undefined){const video=el.querySelector('video');
+el.innerHTML='<h2>'+(tab==='downloads'?'Download options':tab==='watch'?'Player':'Title overview')+'</h2>'+(tab==='overview'?'<p>'+esc([x.title,year(x),x.countryName,tags(x).join(', ')].filter(Boolean).join(' · '))+'</p>':'')+(sources.length?(tab==='watch'?'<video preload="auto" controls playsinline src="'+esc(sources[initialQuality].url)+'">'+'</video>':'')+sources.map((v,i)=>tab==='watch'?'<button class="btn" data-quality="'+i+'" aria-pressed="'+(i===initialQuality)+'">'+esc(v.label)+'</button>':'<a class="btn" href="'+esc(v.url)+'" data-dl="'+i+'">Download · '+esc(v.label)+' · '+esc(fileSize(data.sizesMB?.[v.label]))+'</a>').join(''):'<p>No stream or download links are available for this selection.</p>');el.insertAdjacentHTML('beforeend','<p role="status" data-download-status></p>');const player=el.querySelector('video');if(player){if(viewer)trackProgress(player,x,Number(se),Number(ep));expandPlayer(player);viewingControls(player,x,data.seasons||[],Number(se),Number(ep));startPlayer(player,el.querySelector("[data-download-status]"));attachCaptions(player,query)}if(tab==='downloads')downloadSubtitles(el,query);if(series&&tab==='downloads'&&sources.length)seasonDownloads(el,query,data);if(player){player.onerror=()=>explainPlaybackFailure(player,el.querySelector('[data-download-status]'));if(player.error)player.onerror()};el.onclick=e=>{let k=e.target.closest('[data-quality],[data-dl]');if(!k)return;if(k.dataset.quality!==undefined){const video=el.querySelector('video');
   if(k.getAttribute('aria-pressed')!=='true'){
     const position=video.currentTime;
     video.onloadedmetadata=()=>{if(position>0&&Number.isFinite(video.duration))video.currentTime=Math.min(position,video.duration)};
