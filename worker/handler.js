@@ -560,7 +560,7 @@ export default {
     }
     if(url.pathname==='/img/account-cinema.webp')return new Response(Uint8Array.from(atob(accountArtwork),c=>c.charCodeAt(0)),{headers:{'Content-Type':'image/webp','Cache-Control':'public, max-age=86400'}});
     const page=pages[url.pathname==='/'?'/index.html':url.pathname];
-    if(page)return new Response(page.body,{headers:{'Content-Type':page.type}});
+    if(page)return new Response(page.base64 ? Uint8Array.from(atob(page.base64), c => c.charCodeAt(0)) : page.body,{headers:{'Content-Type':page.type}});
     const image=images[url.pathname];
     if(image)return Response.redirect(image,302);
     return new Response(null,{status:404});
