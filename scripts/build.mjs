@@ -1,8 +1,12 @@
 import fs from 'node:fs';
 const client='dist/client/';
 const pages={};
-for(const [name,type] of Object.entries({'index.html':'text/html','app.js':'text/javascript','sports.js':'text/javascript','style.css':'text/css','catalog.json':'application/json'})){
+for(const [name,type] of Object.entries({'index.html':'text/html','app.js':'text/javascript','install.js':'text/javascript','sw.js':'text/javascript','manifest.webmanifest':'application/manifest+json','sports.js':'text/javascript','style.css':'text/css','catalog.json':'application/json'})){
   pages['/'+name]={type,body:fs.readFileSync(client+name,'utf8')};
+}
+for (const size of [192,512]) {
+  const name = 'cinema-'+size+'.png';
+  pages['/'+name] = {type:'image/png', base64:fs.readFileSync(client+name).toString('base64')};
 }
 const leagueMap=fs.readFileSync('sports/leagues.json','utf8');
 const sportsSnapshot=fs.readFileSync('sports/snapshot.json','utf8');
