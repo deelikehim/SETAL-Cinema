@@ -78,31 +78,115 @@ function followScoreboard(signal,read,apply){
   signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
   void refresh();
 }
-async function matchVideo(panel,event,signal,providerId){
-  const ended=event.state==='post';
-  const heading=document.createElement('h2');heading.textContent=ended?'Match replay':'Watch match';
-  const body=document.createElement('div');panel.append(heading,body);
+function mediaIcon(kind){
+  const paths={
+    play:'<path fill="currentColor" stroke="none" d="M7 4.8a1.25 1.25 0 0 1 1.9-1.06l12 7.2a1.25 1.25 0 0 1 0 2.12l-12 7.2A1.25 1.25 0 0 1 7 19.2Z"/>',
+    live:'<circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4m8.4 0a6 6 0 0 0 0-8.4M5 5a10 10 0 0 0 0 14m14 0a10 10 0 0 0 0-14"/>',
+    replay:'<path d="M3.5 9a9 9 0 1 1 .4 7M3.5 3.8V9h5.2"/><path fill="currentColor" stroke="none" d="M10 8.5v7l6-3.5z"/>',
+    clip:'<rect x="2" y="5" width="20" height="15" rx="3"/><path d="M2 10h20M6 5l3 5m3-5 3 5"/><path fill="currentColor" stroke="none" d="M10 12.3v5.4l5-2.7z"/>'
+  };
+  return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">'+paths[kind]+'</svg>';
+}
+function mediaActions(panel,d,signal,id){
+  panel.cancelCoverage?.();
+  const e=d.event,ended=e.state==='post';
+  const controls=document.createElement('div'),stage=document.createElement('div');
+  controls.className='coverage-actions';
+  panel.replaceChildren(controls,stage);
+  let request;
+  function stop(){request?.abort()}
+  panel.cancelCoverage=()=>{stop();signal.removeEventListener('abort',stop)};
+  signal.addEventListener('abort',stop,{once:true});
+  function action(label,kind,direct){
+    const btn=document.createElement('button');
+    btn.className='watch-game';
+    btn.innerHTML=mediaIcon(kind);btn.append(label);
+    btn.onclick=()=>{
+      stop();
+      request=new AbortController();
+      for(const other of controls.children)other.setAttribute('aria-pressed',String(btn===other));
+      stage.replaceChildren();
+      void matchVideo(stage,e,request.signal,id,kind,direct);
+    };
+    controls.append(btn);
+    return btn;
+  }
+  const main=action(ended?'Watch replay':e.state==='in'?'Watch live':'Check live coverage',ended?'replay':'live',d.replay);
+  if(d.highlight||ended||id){
+    const clip=d.highlight;
+    const label=clip?.title&&!/highlights|recap/i.test(clip.title)?'Match clip':'Highlights';
+    const button=action(label,'clip',clip);
+    if(clip?.poster?.startsWith('https://')){
+      const cover=document.createElement('button'),img=document.createElement('img');
+      cover.className='match-cover';img.src=clip.poster;img.alt='';
+      img.onerror=()=>cover.remove();
+      cover.append(img,document.createElement('span'));
+      cover.setAttribute('aria-label','Play '+label);cover.lastChild.innerHTML=mediaIcon('play');
+      cover.onclick=()=>button.click();
+      stage.append(cover);
+    }
+  }
+  return main;
+}
+function coverageNotice(title,text,signal,retry){
+  if(signal.aborted)return;
+  const dialog=document.createElement('dialog');
+  dialog.className='coverage-notice';
+  dialog.setAttribute('aria-label',title);
+  dialog.innerHTML='<i aria-hidden="true">'+mediaIcon('replay')+'</i><h3>'+escape(title)+'</h3><p>'+escape(text)+'</p><button>Got it</button> <button>Check again</button>';
+  document.body.append(dialog);
+  const close=()=>dialog.close();
+  dialog.onclose=()=>{signal.removeEventListener('abort',close);dialog.remove()};
+  dialog.querySelector('button').onclick=close;
+  dialog.lastChild.onclick=()=>{close();retry(true)};
+  signal.addEventListener('abort',close,{once:true});
+  dialog.showModal();
+}
+async function matchVideo(panel,event,signal,providerId,kind,direct){
+  const ended=kind!=='live';
+  const body=document.createElement('div');panel.append(body);
   function message(text,retry){
+    if(signal.aborted)return;
+    if(retry){
+      panel.parentElement?.querySelectorAll('.coverage-actions button').forEach(b=>b.removeAttribute('aria-pressed'));
+      const missing=text.startsWith('No replay');
+      const title=missing?'Replay not available yet':kind==='clip'?'Clip unavailable':ended?'Can’t load replay':'Live coverage unavailable';
+      coverageNotice(title,missing?'There’s no full replay for this match yet. Check back later.':text,signal,lookup);
+      body.replaceChildren();return;
+    }
     body.replaceChildren(document.createTextNode(text+' '));
-    if(retry){const button=document.createElement('button');button.className='chip';button.textContent='Check again';button.onclick=lookup;body.append(button)}
+
   }
   let refreshed=false;
   async function lookup(click){
     if(click)refreshed=false;
     message('Checking match coverage…',false);
     try{
+      let sources=direct?[direct]:[];
+      const missing=kind==='clip'?'No highlights have been posted yet.':ended?'No replay yet.':event.state==='pre'?'This match hasn’t started yet. Check back at game time.':'There’s no live feed for this fixture right now.';
+      if(!direct){
       let id=providerId;
       if(!id){
-        const listing=await providerFeed(event.state==='in'?'live':'matches',{date:dayOf(event.date)},signal);
-        let ids=fixtureCandidates(listing,event);
-        if(!ids.length)ids=fixtureCandidates(await json('/api/sports',signal),event);
-        if(ids.length!==1){message(ended?'No replay is listed for this match.':'No live feed is listed for this match yet.',true);return}
+        let ids=[],received=false;
+        const date=dayOf(event.date);
+        const searches=event.state==='in'?['live','matches']:ended?['matches','aggregate']:['matches'];
+        for(const action of searches){
+          try{
+            const listing=await providerFeed(action,{date},signal);
+            received=true;ids=fixtureCandidates(listing,event);
+            if(ids.length)break;
+          }catch{if(signal.aborted)return}
+        }
+        if(!ids.length&&!ended)try{ids=fixtureCandidates(await json('/api/sports',signal),event);received=true}catch{}
+        if(!received)throw Error();
+        if(ids.length!==1){message(missing,true);return}
         id=ids[0];
       }
       const detail=await providerFeed('stream',{matchId:id},signal);
       if(signal.aborted)return;
       if(String(detail.match?.id)!==String(id))throw Error();
-      const sources=ended?[...(detail.replays||[]),...(detail.highlights||[])]:[detail.primaryHls,...(detail.streams||[]).filter(x=>x.type==='hls'&&x.playable!==false)];
+      sources=kind==='clip'?detail.highlights||[]:ended?detail.replays||[]:[detail.primaryHls,...(detail.streams||[]).filter(x=>x.playable!==false)];
+      }
       const links=sources.map(x=>({url:videoUrl(typeof x==='string'?x:x?.path||x?.url),title:x?.title})).filter(x=>x.url);
       const feeds=[];
       for(const source of links){
@@ -116,7 +200,7 @@ async function matchVideo(panel,event,signal,providerId){
         }
         if(url.protocol==='https:'&&/\.(m3u8|mp4|webm)$/i.test(url.pathname)&&!feeds.some(f=>f.url.href===url.href))feeds.push({url,title:source.title});
       }
-      if(!feeds.length){message(ended?'No replay is available to watch here yet.':'The provider has no feed available for playback on Setal Stream yet.',true);return}
+      if(!feeds.length){message(sources.some(Boolean)?'This video format is unavailable here.':missing,true);return}
       body.replaceChildren();
       const stage=document.createElement('div'),channels=document.createElement('div');
       body.append(stage,channels);
@@ -131,7 +215,7 @@ async function matchVideo(panel,event,signal,providerId){
         stop();
         const ticket=selection,feed=feeds[index];
         for(const [i,button] of [...channels.children].entries())button.setAttribute('aria-pressed',String(i===index));
-        video=document.createElement('video');video.controls=true;video.playsInline=true;video.preload='metadata';video.style.cssText='display:block;width:100%;aspect-ratio:16/9;background:#000;border-radius:12px;margin-bottom:12px';
+        video=document.createElement('video');video.controls=true;video.autoplay=true;video.playsInline=true;if(direct?.poster)video.poster=direct.poster;video.preload='metadata';video.style.cssText='display:block;width:100%;aspect-ratio:16/9;background:#000;border-radius:12px;margin-bottom:12px';
         stage.replaceChildren(video);
         function failed(){
           if(ticket!==selection||signal.aborted)return;
@@ -165,6 +249,7 @@ async function report(root,q,league,signal){
   root.innerHTML='<section class="page sports-page"><a href="'+back+'">‹ Fixtures</a><div class="panel" role="status">Loading match centre…</div></section>';
   const competition=q.get('competition')||q.get('league'),id=q.get('id');
   const params=new URLSearchParams({date:q.get('date'),league:competition});
+  if(q.get('tab')==='lineups')params.set('lineups','1');
   const key=competition+'/'+id;
   const usable=e=>e?.teams?.length>=2&&e.teams.slice(0,2).every(t=>t?.name)&&Number.isFinite(Date.parse(e.date));
   let event=selectedFixtures.get(key);
@@ -174,6 +259,11 @@ async function report(root,q,league,signal){
     const label=providerResult(m);
     if(!label||!currentEvent||currentEvent.state==='post'&&label==='LIVE'||providerResult(confirmed)==='Full time'&&label==='LIVE')return;
     confirmed=m;
+    const state=label==='LIVE'?'in':'post';
+    if(currentEvent.state!==state&&!player?.querySelector('video')){
+      currentEvent={...currentEvent,state};
+      if(player)mediaActions(player,{event:currentEvent},signal);
+    }
     const result=root.querySelector('.scoreboard .result');
     if(!result)return;
     result.querySelector('span').textContent=label;
@@ -199,12 +289,31 @@ async function report(root,q,league,signal){
     },applyProvider);
   }
   function basic(e){return {event:e,venue:e.venue,plays:[],squads:[],stats:[],partial:true}}
+  let showingComments=false;
   const painted=usable(event);
   if(painted)paintReport(basic(event));
+  let timer;
+  signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+  async function updateReport(){
+    if(signal.aborted)return;
+    if(!document.hidden){
+      try{
+        const next=await json('/api/fixtures?'+params+'&id='+encodeURIComponent(id),signal);
+        if(signal.aborted)return;
+        if(usable(next.event)){
+          const runningPlayer=root.querySelector('.match-media video');
+          if(!runningPlayer)paintReport({plays:[],stats:[],squads:[],...next});
+          if(next.event.state==='post')return;
+        }
+      }catch{}
+    }
+    if(!signal.aborted)timer=setTimeout(updateReport,65000);
+  }
   try{
     const full=await json('/api/fixtures?'+params+'&id='+encodeURIComponent(id),signal);
     if(signal.aborted)return;
     if(!usable(full.event))throw Error();
+    if(full.event.state==='in'||full.event.state==='pre')timer=setTimeout(updateReport,65000);
     paintReport({...full,plays:full.plays||[],stats:full.stats||[],squads:full.squads||[]});
   }catch{
     if(signal.aborted)return;
@@ -220,43 +329,180 @@ async function report(root,q,league,signal){
     if(painted)return;
     if(usable(event))paintReport(basic(event));
     else root.innerHTML='<section class="page sports-page"><h1>'+escape(league[1])+'</h1><p>The provider could not load this fixture.</p><button class="chip" data-refresh>Retry match</button> <a href="'+back+'">Browse fixtures</a></section>';
-    root.querySelector('[data-refresh]').onclick=()=>fixturesPage(root,q.toString());
+    if(!usable(event))root.querySelector('[data-refresh]').onclick=()=>fixturesPage(root,q.toString());
   }
   function paintReport(d){
   const e=d.event,[home,away]=e.teams;
-  const tabs={overview:'Overview',events:'Timeline',lineups:'Lineups & rosters',stats:'Team stats'};
-  const chosen=q.get('tab'),tab=Object.hasOwn(tabs,chosen)?chosen:'overview';
+  d.sport=league[3];
+  const tabs={info:'Info',summary:'Summary',stats:'Stats',lineups:'Line-ups',table:'Table',h2h:'H2H'};
+  if(league[3]==='tennis'){tabs.lineups='Players';tabs.table='Sets'}else if(league[3]!=='soccer'){tabs.lineups='Roster';tabs.table='Standings'}
+  const chosen=q.get('tab'),tab=Object.hasOwn(tabs,chosen)?chosen:'summary';
   const score=e.state==='pre'?clock.format(new Date(e.date)):escape(e.teams.map(t=>t.score??'–').join(' – '));
-  const matchState=e.state==='pre'?'Scheduled':e.state==='post'?'Full time':e.state==='in'?('LIVE'+(e.status?' · '+e.status:'')):status(e);
+  const matchState=e.state==='pre'?'Scheduled':e.state==='post'?'Full Time':e.state==='in'?('LIVE · '+(e.status||'')):status(e);
   const facts=[['Competition',league[1]],['Date',longDate(dayOf(e.date))],['Start time',clock.format(new Date(e.date))+' WAT'],['Venue',d.venue],['Attendance',d.attendance],['Officials',d.officials?.join(', ')]];
   const info='<dl class="match-facts">'+facts.filter(([,v])=>v!=null&&v!=='').map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+escape(v)+'</dd></div>').join('')+'</dl>';
-  const empty=label=>'<p class="empty">'+label+(e.state==='pre'?' have yet to be published.':' are unavailable for this fixture.')+'</p>';
-  const timeline=plays=>'<ol class="timeline">'+plays.map(p=>'<li><b>'+escape(p.time||'•')+'</b><span>'+escape(p.text)+'</span></li>').join('')+'</ol>';
-  let content=info;
-  if(tab==='overview'&&d.plays.length)content+='<h3>Latest events</h3>'+timeline(d.plays.slice(-3).reverse());
-  if(tab==='events')content=d.plays.length?timeline(d.plays):empty('Match events');
-  if(tab==='lineups')content=d.squads.some(t=>t.players.length)?'<div class="squad-grid">'+d.squads.map(playerGroups).join('')+'</div>':empty('Lineups');
-  if(tab==='stats')content=d.stats.some(t=>t.values.length)?'<div class="compare-heading"><b>'+escape(d.stats[0].name)+'</b><b>'+escape(d.stats[1]?.name)+'</b></div>'+comparison(d.stats):empty('Stats');
+  let content='';
+  if(tab==='info')content=info;
+  if(tab==='summary')content=summaryView(d,showingComments);
+  if(tab==='lineups')content=sportRoster(d,league[3])+lineupCards(d,league[3]);
+  if(tab==='stats'&&d.stats.some(t=>t.values.length))content='<div class="compare-heading"><b>'+escape(d.stats[0].name)+'</b><b>'+escape(d.stats[1]?.name)+'</b></div>'+comparison(d.stats);
+  if(tab==='table')content=leagueTable(d,league[3]);
+  if(tab==='h2h')content=d.meetings?.map(m=>'<div class="meeting"><small>'+escape(dayOf(m.date))+'</small>'+m.teams.map(t=>'<span>'+escape(t.name)+'<b>'+escape(t.score)+'</b></span>').join('')+'</div>').join('');
   const layout=document.createElement('div');
-  layout.innerHTML='<article class="page sports-page report"><a class="fixtures-back" href="'+back+'">‹ All fixtures</a><header class="scoreboard"><h1>'+escape(league[1])+'</h1><div class="score-line">'+clubBadge(home)+'<div class="result"><strong>'+score+'</strong><span>'+escape(matchState)+'</span></div>'+clubBadge(away)+'</div><p>'+escape(longDate(dayOf(e.date)))+(d.venue?' · '+escape(d.venue):'')+'</p></header><nav aria-label="Match sections" class="report-tabs">'+Object.entries(tabs).map(([k,name])=>'<a '+(tab===k?'aria-current="page"':'')+' href="'+link(q,{tab:k})+'">'+name+'</a>').join('')+'</nav><section class="report-body"><h2>'+tabs[tab]+'</h2>'+content+'</section>'+(d.saved?'<p class="hint">Archived match report</p>':'')+'</article>';
-  if(player){
-    root.querySelector('.scoreboard').replaceWith(layout.querySelector('.scoreboard'));
-    player.nextElementSibling.replaceWith(layout.querySelector('.report-body'));
-    startClock(e);
-    return;
+  layout.innerHTML=`<article class="page sports-page report">
+    <a class="fixtures-back" href="${back}">‹ All fixtures</a>
+    ${leagueTitle(league,event?.leagueLogo,link(q,{id:null,tab:null,competition:null,league:competition}))}
+    <div class="match-media"></div>
+    <header class="scoreboard"><div class="score-line">${clubBadge(home)}<div class="result"><strong>${score}</strong><span>${escape(matchState)}</span></div>${clubBadge(away)}</div></header>
+    <nav aria-label="Match sections" class="report-tabs">${Object.entries(tabs).map(([k,name])=>'<a '+(tab===k?'aria-current="page"':'')+' href="'+link(q,{tab:k})+'">'+name+'</a>').join('')}</nav>
+    <section class="report-body">${content||'<p class="source-note">'+tabs[tab]+' unavailable for this fixture.</p>'}</section>
+    ${d.saved?'<p class="hint">Archived match report</p>':''}</article>`;
+  const body=layout.querySelector('.report-body');
+  body.onclick=ev=>{
+    const btn=ev.target.closest('[data-comments]');
+    if(btn){showingComments=btn.dataset.comments==='1';body.innerHTML=summaryView(d,showingComments)}
+  };
+  const media=layout.querySelector('.match-media');
+  if(!player||(!player.querySelector('video')&&!player.dataset.open)){
+    player?.cancelCoverage?.();
+    player=document.createElement('div');
+    mediaActions(player,d,signal);
+    player.onclick=()=>player.dataset.open='1';
   }
+  media.append(player);
   root.replaceChildren(layout.firstElementChild);
   startClock(e);
   if(d.partial){
-    const note=document.createElement('p');note.className='hint';note.textContent='Showing the fixture listing. ';
-    const retry=document.createElement('button');retry.className='chip';retry.dataset.refresh='';retry.textContent='Refresh match details';retry.onclick=()=>fixturesPage(root,q.toString());
-    note.append(retry);root.querySelector('.report-body').prepend(note);
-  }
-  if(tab==='overview'&&league[3]==='soccer'){
-    if(!player){player=document.createElement('section');player.className='report-body';void matchVideo(player,e,signal)}
-    root.querySelector('.report-body').before(player);
+    const retry=document.createElement('button');retry.className='chip';retry.textContent='Refresh match details';
+    retry.onclick=()=>fixturesPage(root,q.toString());body.append(retry);
   }
 }
+}
+function sportIcon(i){
+  const paths=[
+    '<circle cx="12" cy="12" r="10"/><path d="m12 7 5 4-2 5H9l-2-5 5-4Zm0 0V2m5 9 5-1m-7 6 3 4m-9-4-3 4m1-9-5-1"/>',
+    '<ellipse cx="12" cy="8" rx="9" ry="6"/><path d="M3 8v8a9 6 0 0 0 18 0V8"/>',
+    '<circle cx="12" cy="12" r="10"/><path d="m5 5 14 14M5 19 19 5M2 10q10 2 12 12M10 2q2 10 12 12"/>',
+    '<circle cx="12" cy="12" r="10"/><path d="M2 13Q12 13 12 2m0 20q0-11 10-11"/>',
+    '<path d="M2 22Q1 1 22 2q1 21-20 20Zm5-5L17 7m-7 3 4 4"/>',
+    '<circle cx="12" cy="12" r="10"/><path d="M5 5q8 7 0 14M19 5q-8 7 0 14"/>'
+  ];
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">'+paths[i]+'</svg>';
+}
+function leagueTitle(v,logo,href){
+  const badge=logo?.startsWith('https://')?'<img alt="" src="'+escape(logo)+'">':sportIcon(['soccer','hockey','basketball','tennis','football','baseball'].indexOf(v[3]));
+  return '<a class="competition-head" href="'+href+'">'+badge+'<span>'+escape(v[1])+'<small>'+escape(v[2])+'</small></span><i>›</i></a>';
+}
+function summaryView(d,comments){
+  const items=comments?d.commentary||[]:d.plays;
+  const score=[0,0];
+  let rows='';
+  for(const p of items){
+    const side=d.event.teams.findIndex(t=>t.id&&t.id===p.team);
+    if(comments||!p.type||d.sport!=='soccer'){rows+='<li><time>'+escape(p.time)+'</time><span>'+escape(p.text)+'</span></li>';continue}
+    const isGoal=p.goal&&side>=0;
+    if(isGoal)score[side]++;
+    const half=p.type==='halftime',end=p.type==='end-regular-time';
+    if(half||end){rows+='<li class="period"><time>'+(half?'HT':'FT')+'</time><b>'+escape(end?d.event.teams.map(t=>t.score).join(' – '):score.join(' – '))+'</b></li>';continue}
+    if(!p.names?.length)continue;
+    const symbol=isGoal?'⚽':p.type.includes('yellow')?'🟨':p.type.includes('red-card')?'🟥':p.type==='substitution'?'⇄':'•';
+    const names=p.names.map(escape).join('<br>');
+    rows+='<li class="moment"><time>'+escape(p.time)+'</time><span>'+(side===0?names:'')+'</span><b>'+symbol+(isGoal?' '+score.join(' – '):'')+'</b><span>'+(side!==0?names:'')+'</span></li>';
+  }
+  return '<div class="event-switch">'+['Events','Commentary'].map((n,i)=>'<button data-comments="'+i+'" aria-pressed="'+(!!i===comments)+'">'+n+'</button>').join('')+'</div>'+
+    (rows?'<ol class="moments">'+rows+'</ol>':'<p class="source-note">'+(comments?'Commentary':'Events')+' unavailable for this match.</p>');
+}
+function formations(d){
+  const sides=d.event.teams.map((t,i)=>d.squads.find(s=>s.id&&s.id===t.id)||d.squads[i]);
+  if(!sides.every(s=>s?.formation&&s.players.filter(p=>p.starter).length===11&&s.formation.split('-').reduce((n,v)=>n+Number(v),0)===10))return d.squads.length?'<div class="squad-grid">'+d.squads.map(playerGroups).join('')+'</div>':'';
+  function badge(p){
+    const items=d.plays.filter(x=>x.names?.includes(p.name));
+    const icon=items.map(x=>x.goal?'⚽':x.type==='substitution'?x.names[0]===p.name?'↑':'↓':x.type?.includes('yellow')?'🟨':x.type?.includes('red-card')?'🟥':'').join('');
+    return '<b class="jersey">'+escape(p.number||'–')+'<em>'+icon+'</em></b>';
+  }
+  function half(s,i){
+    const depth=p=>({G:0,GK:0,LB:1,RB:1,CD:1,CB:1,DM:2,CM:3,LM:3,RM:3,AM:4,F:5,FW:5,ST:5})[p.position?.split('-')[0]]??3;
+    const players=s.players.filter(p=>p.starter).sort((a,b)=>depth(a)-depth(b));
+    const lines=[1,...s.formation.split('-').map(Number)].map(n=>players.splice(0,n));
+    const flank=p=>/^(LB|LM|LW|LWB)$/.test(p.position)?-2:/-L$/.test(p.position)?-1:/^(RB|RM|RW|RWB)$/.test(p.position)?2:/-R$/.test(p.position)?1:0;
+    for(const line of lines)line.sort((a,b)=>(flank(a)-flank(b))*(i?1:-1));
+    if(i)lines.reverse();
+    return '<div class="half"><small>'+escape(s.formation)+'</small>'+lines.map(line=>'<div>'+line.map(p=>'<span>'+badge(p)+'<strong>'+escape(p.short||p.name)+'</strong></span>').join('')+'</div>').join('')+'</div>';
+  }
+  function pair(label,render){
+    const cols=sides.map(render);
+    return cols.some(Boolean)?'<section class="team-box"><h3>'+label+'</h3><div class="team-cols">'+cols.map(c=>'<div>'+(c||'—')+'</div>').join('')+'</div></section>':'';
+  }
+  const list=players=>players.map(p=>'<div class="bench">'+badge(p)+'<span>'+escape(p.name)+'<small>'+escape(p.position)+'</small></span></div>').join('');
+  return '<div class="football-pitch">'+sides.map(half).join('')+'</div>'+
+    pair('Substitutions',s=>d.plays.filter(x=>x.type==='substitution'&&x.team===s.id).map(x=>'<div class="swap"><time>'+escape(x.time)+'</time><span><i>↑</i> '+escape(x.names[0])+'<br><i>↓</i> '+escape(x.names[1])+'</span></div>').join(''))+
+    pair('Substitute players',s=>list(s.players.filter(p=>!p.starter)));
+}
+function lineupCards(d,sport){
+  const teams=d.event.teams.slice(0,2);
+  const officials=d.people?.officials||d.officials?.map(name=>({name}))||[];
+  const umpire=sport==='baseball'||sport==='tennis';
+  const title=umpire?'Umpires':sport==='soccer'?'Referee':'Match officials';
+  function row(person,letter,secondary,mark=''){
+    const flag=mark?'<i class="'+mark+'" aria-label="'+(mark==='ban'?'Suspension':'Injury')+'">'+(mark==='ban'?'':'✚')+'</i>':'';
+    return '<div class="staff-row"><b class="jersey">'+escape(letter)+flag+'</b><span>'+escape(person.name)+(secondary?'<small>'+escape(secondary)+'</small>':'')+'</span></div>';
+  }
+  function card(label,body){
+    return '<section class="team-box staff-box"><h3>'+label+'</h3>'+(body||'<small class="unreported">Not reported for this match</small>')+'</section>';
+  }
+  function columns(field){
+    const groups=teams.map((team,i)=>{
+      const entries=d.people?.sides?.[i]?.[field]||[];
+      return entries.map(p=>field==='coaches'?row(p,'M',p.country||p.role):row(p,p.number||'–',p.detail,p.banned?'ban':'injury')).join('');
+    });
+    if(!groups.some(Boolean))return '';
+    return '<div class="team-cols">'+groups.map((html,i)=>'<div><strong class="staff-team">'+escape(teams[i].name)+'</strong>'+(html||'<small class="unreported">Not reported</small>')+'</div>').join('')+'</div>';
+  }
+  const referees=officials.map(p=>row(p,umpire?'U':'R',[p.role,p.country].filter(Boolean).join(' · '))).join('');
+  return card(title,referees)+card('Injuries &amp; Suspensions',columns('absences'))+card('Coaches',columns('coaches'));
+}
+function sportRoster(d,sport){
+  if(sport==='soccer')return formations(d);
+  const sides=d.event.teams.map(t=>d.squads.find(s=>s.id!=null&&String(s.id)===String(t.id))||d.squads.find(s=>s.name===t.name));
+  if(!sides.some(s=>s?.players?.length))return '';
+  const starters=sides.some(s=>s?.players?.some(p=>p.starter));
+  const labels={basketball:['Starters','Bench'],baseball:['Starting line-up','Reserves'],hockey:['Starters','Reserves'],football:['Starters','Reserves']};
+  const groups=starters?labels[sport]||['Starters','Reserves']:[sport==='tennis'?'Players':'Roster'];
+  return groups.map((title,i)=>{
+    const cols=sides.map(s=>(s?.players||[]).filter(p=>!starters||!!p.starter===(i===0)).map(p=>{
+      const stats=sport==='basketball'?['PTS','REB','AST','MIN'].filter(k=>p.box?.[k]!=null).map(k=>escape(p.box[k])+' '+k).join(' · '):'';
+      return '<div class="staff-row"><b class="jersey">'+escape(p.number??p.position??'–')+'</b><span>'+escape(p.name)+'<small>'+escape(p.position)+' </small>'+(stats?'<small>'+stats+'</small>':'')+'</span></div>';
+    }).join(''));
+    return cols.some(Boolean)?'<section class="team-box staff-box"><h3>'+title+'</h3><div class="team-cols">'+cols.map((col,j)=>'<div><strong class="staff-team">'+escape(d.event.teams[j].name)+'</strong>'+(col||'—')+'</div>').join('')+'</div></section>':'';
+  }).join('');
+}
+function leagueTable(d,sport){
+  const tennis=sport==='tennis';
+  const sets=Math.max(0,...d.event.teams.map(t=>t.sets?.length||0));
+  const fields={
+    basketball:{wins:'W',losses:'L',pct:'PCT',gamesBehind:'GB',streak:'STRK'},
+    baseball:{wins:'W',losses:'L',pct:'PCT',gamesBehind:'GB',streak:'STRK'},
+    hockey:{gamesPlayed:'GP',wins:'W',losses:'L',ot:'OTL',points:'PTS',pointDifferential:'DIFF'},
+    football:{wins:'W',losses:'L',ties:'T',pct:'PCT',pointDifferential:'DIFF'},
+    soccer:{gamesPlayed:'P',wins:'W',ties:'D',losses:'L',pointDifferential:'GD',points:'Pts'},
+    tennis:Object.fromEntries(Array.from({length:sets},(_,i)=>['set'+i,'S'+(i+1)]))
+  }[sport];
+  const groups=new Map();
+  const valid=x=>x!=null&&!['','-','–','—'].includes(String(x));
+  for(const t of tennis?d.event.teams:d.table||[]){
+    const row={...t,ot:t.overtimeLosses??t.otLosses,pointDifferential:t.pointDifferential??t.differential,pct:t.winPercent??t.winPercentage};
+    if(tennis)t.sets?.forEach((v,i)=>row['set'+i]=v);
+    const w=Number(t.wins),l=Number(t.losses),ties=sport==='football'?Number(t.ties||0):0;
+    if(!valid(row.pct)&&valid(t.wins)&&valid(t.losses)&&w+l+ties>0)row.pct=((w+ties/2)/(w+l+ties)).toFixed(3).replace(/^0/,'');
+    const group=t.group||'';
+    if(!groups.has(group))groups.set(group,[]);
+    groups.get(group).push(row);
+  }
+  return [...groups].map(([group,rows])=>{
+    const columns=Object.entries({rank:tennis?'Rank':'#',name:tennis?'Player':'Team',...fields}).filter(([k])=>rows.some(r=>valid(r[k])));
+    if(columns.length<2)return '';
+    return (group?'<h3 class="division">'+escape(group)+'</h3>':'')+'<div class="standings"><table><thead><tr>'+columns.map(([,v])=>'<th>'+v+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr class="'+(!tennis&&d.event.teams.some(t=>t.id!=null&&String(t.id)===String(row.id))?'in-match':'')+'">'+columns.map(([k])=>'<td>'+escape(row[k]??'–')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+  }).join('');
 }
 function sportsHub(panel,q,signal){
   const sections={live:'Live now',matches:'Matches',leagues:'Leagues',news:'Sports news',aggregate:'Highlights & replays'};
@@ -295,7 +541,7 @@ function sportsHub(panel,q,signal){
 export async function fixturesPage(root,arg){
   active?.abort();active=new AbortController();const signal=active.signal;
   const today=dayOf(Date.now()),q=new URLSearchParams(arg==='6213559394166621280'?'date=2026-04-21&competition=eng.1&id=740928':arg||'');
-  const day=/^\d{4}-\d{2}-\d{2}$/.test(q.get('date'))?q.get('date'):today;q.set('date',day);
+  const day=Number.isFinite(Date.parse(q.get('date')))&&/^\d{4}-\d{2}-\d{2}$/.test(q.get('date'))?q.get('date'):today;q.set('date',day);
   root.innerHTML='<section class="page sports-page"><h1>Match centre</h1><p>Loading fixtures…</p></section>';
   try{
     configs??=await json('/sports/leagues.json',signal);const league=q.get('league'),sport=q.get('sport');
@@ -305,44 +551,109 @@ export async function fixturesPage(root,arg){
       if(signal.aborted)return;
       const m=detail.match;
       if(String(m?.id)!==id)throw Error();
-      root.innerHTML='<article class="page sports-page"><a href="'+link(q,{provider:null})+'">Back to sports</a><header class="scoreboard"><p>'+escape(m.league)+'</p><h1>'+escape(m.home)+' · '+escape(m.away)+'</h1><div class="result"><strong>'+escape(m.score)+'</strong><span>'+escape(providerResult(m)||m.status)+'</span></div></header><section class="report-body"></section></article>';
+      root.innerHTML='<article class="page sports-page"><a href="'+link(q,{provider:null})+'">Back to sports</a><div class="match-media"></div><header class="scoreboard"><p>'+escape(m.league)+'</p><h1>'+escape(m.home)+' · '+escape(m.away)+'</h1><div class="result"><strong>'+escape(m.score)+'</strong><span>'+escape(providerResult(m)||m.status)+'</span></div></header><section class="report-body"></section></article>';
+      const media=root.querySelector('.match-media');
+      const stateOf=row=>providerResult(row)==='Full time'?'post':providerResult(row)==='LIVE'?'in':'pre';
+      let state=stateOf(m);
+      mediaActions(media,{event:{state}},signal,id);
       followScoreboard(signal,async()=>(await providerFeed('stream',{matchId:id},signal)).match,latest=>{
         if(String(latest.id)!==id)return;
+        if(stateOf(latest)!==state&&!media.querySelector('video')){state=stateOf(latest);mediaActions(media,{event:{state}},signal,id)}
         root.querySelector('.result span').textContent=providerResult(latest)||latest.status;
         root.querySelector('.result strong').textContent=latest.score??'–';
       });
-      await matchVideo(root.querySelector('.report-body'),{state:m.isLive?'in':m.status==='MatchEnded'?'post':'pre'},signal,id);return;
+      return;
     }
     if(q.has('id') && configs[q.get('competition')||league]){await report(root,q,configs[q.get('competition')||league],signal);return}
-    const sports=[...new Set(Object.values(configs).map(v=>v[0]))];
-    const entries=Object.entries(configs).filter(([k,v])=>(!sport||v[0]===sport)&&(!league||k===league));
-    root.innerHTML='<section class="page sports-page"><div class="eyebrow">Setal Sports</div><h1>Match centre</h1><div class="sport-date">'+[-1,0,1].map((n,i)=>'<a class="chip '+(shift(today,n)===day?'active':'')+'" href="'+link(q,{date:shift(today,n)})+'">'+['Yesterday','Today','Tomorrow'][i]+'</a>').join('')+'<input aria-label="Fixture date" type="date" value="'+escape(day)+'"></div><h2>'+escape(longDate(day))+'</h2><p class="hint">Kickoff times in Lagos (WAT)</p><div class="sport-filters"><label>Sport<select id="sport">'+['',...sports].map(v=>'<option '+(sport===v?'selected':'')+' value="'+escape(v)+'">'+escape(v||'All sports')+'</option>').join('')+'</select></label><label>League<select id="league"><option value="">All covered leagues</option>'+Object.entries(configs).filter(([,v])=>!sport||sport===v[0]).map(([k,v])=>'<option '+(league===k?'selected':'')+' value="'+k+'">'+escape(v[1]+' · '+v[2])+'</option>').join('')+'</select></label></div><div id="schedule" aria-live="polite"></div><p class="hint">Fixtures and match data from ESPN. Coverage varies by competition.</p></section>';
-    const hub=document.createElement('section');root.querySelector('.sport-date').before(hub);sportsHub(hub,q,signal);
-    root.querySelector('input').onchange=e=>{if(e.target.value)location.hash=link(q,{date:e.target.value})};
-    root.querySelector('#sport').onchange=e=>location.hash=link(q,{sport:e.target.value,league:null});
-    root.querySelector('#league').onchange=e=>location.hash=link(q,{league:e.target.value});
-    const container=root.querySelector('#schedule');const rows=new Map();let incomplete=0,done=0;
+    const sports=['Football','Ice hockey','Basketball','Tennis','American football','Baseball'];
+    const choice=sports.includes(sport)?sport:configs[league]?.[0]||'Football';
+    const entries=Object.entries(configs).filter(([k,v])=>v[0]===choice&&(!league||k===league))
+      .sort(([a],[b])=>Number(b==='nga.1')-Number(a==='nga.1'));
+    const live=q.has('live'),savedOnly=q.has('stars');
+    const dateLabel=day===today?'Today':day===shift(today,-1)?'Yesterday':day===shift(today,1)?'Tomorrow':longDate(day).replace(/^\w+ /,'');
+    const dayLink=n=>link(q,{date:shift(day,n),live:null});
+    const chips=sports.map((name,i)=>'<a aria-pressed="'+(name===choice)+'" href="'+link(q,{sport:name,league:null,feed:null,p:null})+'">'+sportIcon(i)+(name==='Ice hockey'?'Hockey':name)+'</a>').join('');
+    root.innerHTML=`<section class="page sports-page score-feed">
+      <div class="sport-switch" aria-label="Choose sport">${chips}<a aria-pressed="${savedOnly}" href="${link(q,{stars:savedOnly?null:1})}">☆ Favourites</a></div>
+      <div class="day-strip">
+        <a class="live-filter" aria-pressed="${live}" href="${link(q,{live:live?null:1,date:today})}">LIVE</a>
+        <a aria-label="Previous day" href="${dayLink(-1)}">‹</a>
+        <a class="day-title" href="${link(q,{date:today,live:null})}">${dateLabel}</a>
+        <a aria-label="Next day" href="${dayLink(1)}">›</a>
+        <label class="date-button"><b>${Number(day.slice(-2))}</b><input aria-label="Fixture date" type="date" value="${day}"></label>
+      </div>
+      ${league?'<a class="return-leagues" href="'+link(q,{league:null})+'">‹ All leagues</a>':''}
+      <div id="schedule" aria-live="polite"></div>
+      <small class="source-note">Lagos time (WAT) · Match data from ESPN</small>
+      <details class="coverage"><summary>Live streams, news &amp; highlights</summary><div></div></details>
+    </section>`;
+    const coverage=root.querySelector('.coverage');
+    coverage.ontoggle=()=>{if(coverage.open&&!coverage.lastElementChild.children.length)sportsHub(coverage.lastElementChild,q,signal)};
+    coverage.open=q.has('feed')||q.has('providerLeague');
+    const selected=root.querySelector('.sport-switch [aria-pressed=true]');
+    if(selected)selected.parentElement.scrollLeft=Math.max(0,selected.offsetLeft-24);
+    const picker=root.querySelector('input');
+    picker.onclick=()=>{try{picker.showPicker?.()}catch{}};
+    picker.onchange=e=>{if(e.target.value)location.hash=link(q,{date:e.target.value,live:null})};
+    const container=root.querySelector('#schedule'),rows=new Map();
+    let incomplete=0,done=0;
+    let favKey='sc-fixture-stars:';try{favKey+=sessionStorage.getItem('sc-active-profile')||'guest'}catch{}
+    let stars=new Set();
+    try{stars=new Set(JSON.parse(localStorage.getItem(favKey)||'[]'))}catch{}
+    container.onclick=click=>{
+      const star=click.target.closest('[data-star]');
+      if(star){
+        const key=star.dataset.star;
+        if(stars.has(key))stars.delete(key);else stars.add(key);
+        try{localStorage.setItem(favKey,JSON.stringify([...stars]))}catch{}
+        if(savedOnly)paint();else star.setAttribute('aria-pressed',String(stars.has(key)));
+        return;
+      }
+      const href=click.target.closest('a.fixture-card')?.getAttribute('href');
+      if(!href)return;
+      const item=new URLSearchParams(href.slice('#sports/'.length)),key=item.get('competition')+'/'+item.get('id');
+      try{sessionStorage.setItem('fixture:'+key,JSON.stringify(selectedFixtures.get(key)))}catch{}
+    };
     function paint(){
       if(signal.aborted)return;
-      let html='',count=0;
-      for(const [k,v] of entries){const result=rows.get(k);const events=(result?.events||[]).filter(e=>dayOf(e.date)===day).sort((a,b)=>a.date.localeCompare(b.date));if(!events.length)continue;count+=events.length;
-        html+='<section class="league-group"><div class="league-title"><div><small>'+escape(v[0]+' · '+v[2])+'</small><h3>'+escape(v[1])+'</h3></div><span>'+events.length+(result.saved?' · saved':'')+'</span></div>'+events.map(e=>'<a class="fixture-card" href="'+link(q,{competition:k,id:e.id,tab:'overview'})+'"><span class="fixture-time '+(e.state==='in'?'live':'')+'">'+escape(status(e))+'</span><span>'+e.teams.map(t=>team(t,e.state!=='pre')).join('')+'</span><span aria-hidden="true">›</span></a>').join('')+'</section>';
+      let html='';
+      for(const [k,v] of entries){
+        const result=rows.get(k);
+        const events=(result?.events||[]).filter(e=>dayOf(e.date)===day&&(!live||e.state==='in')&&(!savedOnly||stars.has(k+'/'+e.id))).sort((a,b)=>a.date.localeCompare(b.date));
+        if(!events.length)continue;
+        html+='<section class="league-group">'+leagueTitle(v,events[0].leagueLogo,link(q,{league:league?null:k}))+events.map(e=>{
+          const key=k+'/'+e.id;
+          selectedFixtures.set(key,e);
+          return `<div class="match-row"><a class="fixture-card" href="${link(q,{competition:k,id:e.id,tab:'summary'})}">
+            <span class="fixture-time ${e.state==='in'?'live':''}">${escape(e.state==='in'?e.status||'LIVE':e.state==='post'?'FT':status(e))}</span>
+            <span class="both-teams">${e.teams.map(t=>team(t,e.state!=='pre')).join('')}</span></a>
+            <button class="star-game" data-star="${escape(key)}" aria-pressed="${stars.has(key)}" aria-label="Favourite ${escape(e.teams.map(t=>t.name).join(' vs '))}"><svg viewBox="0 0 24 24"><path d="m12 2 3 6.5 7 1-5 5 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5-5 7-1Z"/></svg></button></div>`;
+        }).join('')+(result.saved?'<small>Saved fixtures</small>':'')+'</section>';
       }
-      const note=done<entries.length?'Loading leagues…':incomplete?'Some league feeds are unavailable.':!count?'No fixtures listed for this selection.':'';
-      for(const [competition,row] of rows)for(const e of row.events||[])selectedFixtures.set(competition+'/'+e.id,e);
-      container.onclick=click=>{
-        const href=click.target.closest('a.fixture-card')?.getAttribute('href');
-        if(!href)return;
-        const item=new URLSearchParams(href.slice('#sports/'.length)),key=item.get('competition')+'/'+item.get('id');
-        try{sessionStorage.setItem('fixture:'+key,JSON.stringify(selectedFixtures.get(key)))}catch{}
-      };
-      container.innerHTML=(count?'<p class="hint">'+count+' fixtures</p>':'')+html+(note?'<p class="panel">'+note+'</p>':'');
+      const note=done<entries.length?'Loading leagues…':incomplete===entries.length?'The schedule is temporarily unavailable.':!html?savedOnly?'No favourites for this date. Tap a star to save a match.':live?'No live matches right now.':'No fixtures for this date.':incomplete?'Some league feeds are unavailable.':'';
+      container.innerHTML=html+(note?'<p class="source-note">'+note+'</p>':'');
     }
-    paint();
-    const stored=await json('/sports/snapshot.json',signal).catch(()=>null);
-    if(stored&&day>=stored.from&&day<=stored.to)for(const [k] of entries)if(stored.scores[k])rows.set(k,{events:stored.scores[k],saved:true});
-    paint();
-    await Promise.all(entries.map(async([k])=>{const key=k+day;try{let slot=cache.get(key);if(!slot||Date.now()-slot.at>60000){const data=await json('/api/fixtures?'+new URLSearchParams({league:k,date:day}),signal);slot={at:Date.now(),data};cache.set(key,slot)}rows.set(k,slot.data);if(slot.data.partial)incomplete++}catch{incomplete++}done++;paint()}));
+    async function refresh(){
+      if(signal.aborted)return;
+      done=0;incomplete=0;
+      await Promise.all(entries.map(async([k])=>{
+        const key=k+day;
+        try{
+          let slot=cache.get(key);
+          if(!slot||Date.now()-slot.at>45000){
+            const data=await json('/api/fixtures?'+new URLSearchParams({league:k,date:day}),signal);
+            slot={at:Date.now(),data};cache.set(key,slot);
+          }
+          rows.set(k,slot.data);if(slot.data.partial)incomplete++;
+        }catch{incomplete++}
+        done++;paint();
+      }));
+      if(!signal.aborted&&day===today){
+        const timer=setTimeout(()=>{if(!document.hidden)refresh();else document.addEventListener('visibilitychange',refresh,{once:true,signal})},60000);
+        signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+      }
+    }
+    paint();await refresh();
   }catch{if(!signal.aborted)root.innerHTML='<section class="page"><h1>Match centre</h1><p class="panel">Match data is temporarily unavailable.</p><a href="'+link(q,{id:null,tab:null,competition:null,provider:null})+'">Browse fixtures</a></section>'}
 }
 export function leaveFixtures(){active?.abort()}

@@ -8,6 +8,9 @@ for (const size of [192,512]) {
   const name = 'cinema-'+size+'.png';
   pages['/'+name] = {type:'image/png', base64:fs.readFileSync(client+name).toString('base64')};
 }
+for (const file of fs.readdirSync(client+'avatars')) {
+  pages['/avatars/'+file]={type:'image/webp',base64:fs.readFileSync(client+'avatars/'+file).toString('base64')};
+}
 const leagueMap=fs.readFileSync('sports/leagues.json','utf8');
 const sportsSnapshot=fs.readFileSync('sports/snapshot.json','utf8');
 const archivedReport=fs.readFileSync('sports/archive.json','utf8');

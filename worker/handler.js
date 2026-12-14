@@ -197,14 +197,14 @@ async function cinebase(url,request,env){
     target.searchParams.set('apikey',env.CINEBASE_API_KEY);
     if(downloading)target.searchParams.set('name',slug+'.mp4');
     const headers=new Headers();
-    if(request.headers.has('Range'))headers.set('Range',request.headers.get('Range'));
+    for(const name of ['Range','If-Range'])if(request.headers.has(name))headers.set(name,request.headers.get(name));
     const media=await fetch(target,{method:request.method,headers,signal:request.signal,redirect:'follow'});
     if(!media.ok||! /^(video\/|application\/(octet-stream|mp4|force-download|x-download))/i.test(media.headers.get('Content-Type')||'')){
       await media.body?.cancel();
       return fileError(media.status===402?'CineBase streaming credit is exhausted.':media.status===401||media.status===403?'CineBase denied access to this file.':'CineBase could not deliver this video.',media.ok?502:media.status);
     }
     const out=new Headers({'Cache-Control':'private, no-store','Content-Type':'video/mp4','Content-Disposition':downloading?'attachment; filename="'+slug+(season?'-S'+season+'E'+episode:'')+'.mp4"':'inline'});
-    for(const k of ['Content-Length','Content-Range','Accept-Ranges'])if(media.headers.has(k))out.set(k,media.headers.get(k));
+    for(const k of ['Content-Length','Content-Range','Accept-Ranges','ETag','Last-Modified'])if(media.headers.has(k))out.set(k,media.headers.get(k));
     return new Response(media.body,{status:media.status,headers:out});
   }catch{return fileError('CineBase is temporarily unavailable.',502)}
 }
@@ -222,6 +222,9 @@ async function initAuth(db){
     "CREATE TABLE IF NOT EXISTS sc_memberships (account TEXT PRIMARY KEY,plan TEXT NOT NULL CHECK(plan IN ('Free','Pro')),changed_by TEXT NOT NULL,changed_at INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS sc_notices (account TEXT NOT NULL,kind TEXT NOT NULL,seen INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(account,kind))",
     "CREATE TRIGGER IF NOT EXISTS sc_welcome AFTER INSERT ON sc_login_accounts BEGIN INSERT OR IGNORE INTO sc_notices(account,kind) VALUES(NEW.id,'welcome'); END",
+    'CREATE TABLE IF NOT EXISTS sc_pin(owner TEXT PRIMARY KEY,salt TEXT,hash TEXT)',
+    'CREATE TABLE IF NOT EXISTS sc_pin_access(owner TEXT,token TEXT,expires INTEGER,PRIMARY KEY(owner,token))',
+    'CREATE TABLE IF NOT EXISTS sc_follow(owner TEXT,slug TEXT,title TEXT,latest INTEGER DEFAULT 0,checked INTEGER DEFAULT 0,unread INTEGER DEFAULT 0,announced INTEGER DEFAULT 0,PRIMARY KEY(owner,slug))',
     'CREATE TABLE IF NOT EXISTS sc_presence (tab TEXT PRIMARY KEY,account TEXT,seen INTEGER NOT NULL)',
     'CREATE INDEX IF NOT EXISTS sc_presence_seen ON sc_presence(seen)',
     'CREATE TABLE IF NOT EXISTS sc_login_sessions (token TEXT PRIMARY KEY,owner TEXT NOT NULL,expires INTEGER NOT NULL)',
@@ -367,6 +370,90 @@ async function accountSupport(request,env,url){
   const result=await db.prepare('INSERT INTO sc_memberships(account,plan,changed_by,changed_at) SELECT id,?,?,? FROM sc_login_accounts WHERE id=? ON CONFLICT(account) DO UPDATE SET plan=excluded.plan,changed_by=excluded.changed_by,changed_at=excluded.changed_at').bind(input.plan,user.accountId,Date.now(),input.account).run();
   return authJson({ok:!!result.meta.changes},result.meta.changes?200:404);
 }
+// Only individually selected catalog entries are eligible for Kids.
+const kidsTitleIds=new Set([
+  '7560929242381797904', // Zootopia 2
+  '4133967316415663152', // GOAT
+  '5018341308788787888', // Ron's Gone Wrong
+  '8932844263369493208', // Sonic the Hedgehog 3
+  '6415467904841960144'  // Our Universe
+]);
+let kidsCatalog;
+function kidsTitles(){
+  if(!kidsCatalog){
+    const catalog=JSON.parse(pages['/catalog.json'].body);
+    const rows=Object.values(catalog).flat();
+    kidsCatalog=new Map(rows.filter(x=>kidsTitleIds.has(String(x.subjectId))).map(x=>[String(x.subjectId),x]));
+    for(const x of catalog.kidsClassics||[])kidsCatalog.set(x.catalogKey,x);
+  }
+  return kidsCatalog;
+}
+function kidsSeries(slug){
+  return [...kidsTitles().values()].some(x=>x.detailPath===slug && Number(x.subjectType)===2);
+}
+async function profileFeatures(request,env,owner,profileId,active){
+  const db=env.DB, url=new URL(request.url);
+  const lock=await db.prepare('SELECT salt,hash FROM sc_pin WHERE owner=?').bind(owner).first();
+  active.locked=Boolean(lock);
+  const post=request.method==='POST';
+  if(post && request.headers.get('Origin')!==url.origin)return authJson({},403);
+  const action=url.searchParams.get('action');
+  const grant=request.headers.get('X-Profile-Key')||'';
+  const credential=await digest(sessionToken(request)+'/'+grant);
+  if(action==='unlock' && post && lock){
+    const body=await request.json();
+    if(!/^\d{4,8}$/.test(String(body.pin||'')))return authJson({error:'Enter a 4–8 digit PIN.'},400);
+    const bucket='pin:'+owner,now=Date.now();
+    const count=await db.prepare('INSERT INTO sc_login_attempts VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET n=CASE WHEN expires<=? THEN 1 ELSE n+1 END,expires=CASE WHEN expires<=? THEN excluded.expires ELSE expires END RETURNING n').bind(bucket,now+300000,now,now).first();
+    if(count.n>8)return authJson({error:'Too many attempts. Try again in five minutes.'},429);
+    if(await passwordHash(body.pin,lock.salt)!==lock.hash)return authJson({error:'Incorrect PIN.'},403);
+    const token=randomToken();
+    await db.batch([db.prepare('DELETE FROM sc_login_attempts WHERE bucket=?').bind(bucket),db.prepare('DELETE FROM sc_pin_access WHERE expires<=?').bind(now),db.prepare('INSERT INTO sc_pin_access VALUES(?,?,?)').bind(owner,await digest(sessionToken(request)+'/'+token),now+12*3600000)]);
+    return authJson({token});
+  }
+  if(lock && (!grant || !await db.prepare('SELECT 1 FROM sc_pin_access WHERE owner=? AND token=? AND expires>?').bind(owner,credential,Date.now()).first())){
+    const profiles=(await db.prepare('SELECT id,name FROM cinema_profiles WHERE account=?').bind(active.account).all()).results;
+    return authJson({error:'Profile PIN required',name:active.name,profiles},423);
+  }
+  if(!action)return null;
+  if(!post)return authJson({},405);
+  const body=await request.json();
+  if(action==='pin'){
+    if(lock && (typeof body.old!=='string'||await passwordHash(body.old,lock.salt)!==lock.hash))return authJson({error:'Current PIN is incorrect.'},403);
+    if(typeof body.pin!=='string'||(body.pin && !/^\d{4,8}$/.test(body.pin)))return authJson({error:'Choose a 4–8 digit PIN.'},400);
+    const salt=randomToken();
+    await db.batch([db.prepare('DELETE FROM sc_pin_access WHERE owner=?').bind(owner),body.pin?db.prepare('INSERT OR REPLACE INTO sc_pin VALUES(?,?,?)').bind(owner,salt,await passwordHash(body.pin,salt)):db.prepare('DELETE FROM sc_pin WHERE owner=?').bind(owner)]);
+    return authJson({ok:true});
+  }
+  if(action==='follow'){
+    if(typeof body.slug!=='string'||!/^[-\w]{1,300}$/.test(body.slug)||typeof body.title!=='string'||!body.title.trim())return authJson({},400);
+    if(active.isKids && body.enabled && !kidsSeries(body.slug))return authJson({},403);
+    if(body.enabled)await db.prepare('INSERT OR IGNORE INTO sc_follow(owner,slug,title) VALUES(?,?,?)').bind(owner,body.slug,body.title.slice(0,250)).run();
+    else await db.prepare('DELETE FROM sc_follow WHERE owner=? AND slug=?').bind(owner,body.slug).run();
+    return authJson({ok:true});
+  }
+  if(action==='seen'){
+    await db.prepare('UPDATE sc_follow SET unread=0 WHERE owner=? AND slug=? AND latest=?').bind(owner,body.slug,body.latest).run();
+    return authJson({ok:true});
+  }
+  if(action==='episodes'){
+    const row=await db.prepare('UPDATE sc_follow SET checked=? WHERE owner=? AND slug=(SELECT slug FROM sc_follow WHERE owner=? AND checked<? ORDER BY checked LIMIT 1) RETURNING slug').bind(Date.now(),owner,owner,Date.now()-1800000).first();
+    if(row){
+      const feed=new URL('/api/cinebase/options',url);feed.search=new URLSearchParams({detailPath:row.slug,season:1,episode:1});
+      const response=await cinebase(feed,request,env);
+      if(response.ok){
+        const latest=(await response.json()).seasons.at(-1);
+        if(latest && latest.episodes<100000){
+          const value=latest.season*100000+latest.episodes;
+          await db.prepare('UPDATE sc_follow SET unread=CASE WHEN latest>0 THEN 1 ELSE unread END,announced=CASE WHEN latest>0 THEN 1 ELSE announced END,latest=? WHERE owner=? AND slug=? AND latest<?').bind(value,owner,row.slug,value).run();
+        }
+      }
+    }
+    return authJson({follows:(await db.prepare('SELECT slug,title,latest,unread,announced FROM sc_follow WHERE owner=?').bind(owner).all()).results.filter(row=>!active.isKids||kidsSeries(row.slug))});
+  }
+  return authJson({},400);
+}
+
 async function viewerLibrary(request,env){
   const identity=await sessionIdentity(request,env);
   const account=identity?.id;
@@ -384,17 +471,28 @@ async function viewerLibrary(request,env){
   try{
     const profileId=new URL(request.url).searchParams.get('profile')||'main';
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS cinema_profiles(account TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, avatar TEXT NOT NULL, PRIMARY KEY(account,id))').run();
-    await env.DB.prepare("INSERT OR IGNORE INTO cinema_profiles VALUES(?,'main','My profile','fox')").bind(account).run();
-    const active=await env.DB.prepare('SELECT id,name,avatar FROM cinema_profiles WHERE account=? AND id=?').bind(account,profileId).first();
+    await env.DB.batch([
+      env.DB.prepare('CREATE TABLE IF NOT EXISTS cinema_kids_profile(account TEXT PRIMARY KEY,id TEXT NOT NULL)'),
+      env.DB.prepare("INSERT OR IGNORE INTO cinema_profiles VALUES(?,'main','My profile','crimson')").bind(account),
+      env.DB.prepare("INSERT OR IGNORE INTO cinema_kids_profile SELECT ?,coalesce((SELECT id FROM cinema_profiles WHERE account=? AND id!='main' AND lower(trim(name))='kids' ORDER BY rowid LIMIT 1),'kids')").bind(account,account),
+      env.DB.prepare("INSERT OR IGNORE INTO cinema_profiles SELECT account,id,'Kids','kids' FROM cinema_kids_profile WHERE account=?").bind(account),
+      env.DB.prepare("UPDATE cinema_profiles SET avatar='kids' WHERE account=? AND id=(SELECT id FROM cinema_kids_profile WHERE account=?) AND avatar!='kids'").bind(account,account),
+      env.DB.prepare("UPDATE cinema_profiles SET avatar='crimson' WHERE account=? AND id!=(SELECT id FROM cinema_kids_profile WHERE account=?) AND avatar NOT IN ('crimson','turquoise','periwinkle','gold','emerald')").bind(account,account)
+    ]);
+    const active=await env.DB.prepare('SELECT p.*,EXISTS(SELECT 1 FROM cinema_kids_profile k WHERE k.account=p.account AND k.id=p.id) AS isKids FROM cinema_profiles p WHERE account=? AND id=?').bind(account,profileId).first();
     if(!active)return reply({error:'Profile no longer available.'},404);
     const owner=profileId==='main'?account:JSON.stringify(['cinema-profile',account,profileId]);
+    const feature=await profileFeatures(request,env,owner,profileId,active);
+    if(feature)return feature;
+    delete active.account;
     if(request.method==='GET'){
+      const follows=(await env.DB.prepare('SELECT slug,title,latest,unread,announced FROM sc_follow WHERE owner=?').bind(owner).all()).results;
       const {results}=await env.DB.prepare('SELECT kind,item,season,episode FROM viewer_library WHERE owner=? ORDER BY updated_at DESC').bind(owner).all();
       const profile=await env.DB.prepare('SELECT photo FROM viewer_profile WHERE owner=?').bind(owner).first();
       const profiles=await env.DB.prepare("SELECT id,name,avatar FROM cinema_profiles WHERE account=? ORDER BY (id='main') DESC,rowid").bind(account).all();
       const membership=await env.DB.prepare('SELECT plan FROM sc_memberships WHERE account=?').bind(identity.accountId).first();
       const notices=await env.DB.prepare('SELECT kind,seen FROM sc_notices WHERE account=?').bind(identity.accountId).all();
-      return reply({signedIn:true,accountId:identity.accountId,canManage:isManager(identity,env),plan:membership?.plan||'Free',notices:notices.results,active,profiles:profiles.results,photo:profile?.photo||null,email:identity.email,name:identity.name,entries:results.map(row=>({...row,item:JSON.parse(row.item)}))});
+      return reply({signedIn:true,accountId:identity.accountId,kidsTitles:active.isKids?[...kidsTitles().keys()]:undefined,canManage:!active.isKids&&isManager(identity,env),plan:membership?.plan||'Free',notices:notices.results,follows:follows.filter(row=>!active.isKids||kidsSeries(row.slug)),active,profiles:profiles.results,photo:profile?.photo||null,email:identity.email,name:identity.name,entries:results.map(row=>({...row,item:JSON.parse(row.item)})).filter(row=>!active.isKids||kidsTitles().has(String(row.item.catalogKey||row.item.subjectId)))});
     }
     if(request.method!=='POST')return reply({},405);
     if(request.headers.get('Origin')!==new URL(request.url).origin)return reply({},403);
@@ -404,15 +502,19 @@ async function viewerLibrary(request,env){
     if(['createProfile','editProfile','deleteProfile'].includes(kind)){
       const {name,avatar}=JSON.parse(raw);
       if(kind==='deleteProfile'){
+        if(active.isKids)return reply({error:'Keep the Kids profile for this account.'},400);
         if(profileId==='main')return reply({error:'Keep the main profile for this account.'},400);
         await env.DB.batch([
           env.DB.prepare('DELETE FROM cinema_profiles WHERE account=? AND id=?').bind(account,profileId),
+          env.DB.prepare('DELETE FROM sc_pin WHERE owner=?').bind(owner),
+          env.DB.prepare('DELETE FROM sc_pin_access WHERE owner=?').bind(owner),
+          env.DB.prepare('DELETE FROM sc_follow WHERE owner=?').bind(owner),
           env.DB.prepare('DELETE FROM viewer_library WHERE owner=?').bind(owner),
           env.DB.prepare('DELETE FROM viewer_profile WHERE owner=?').bind(owner)
         ]);
         return reply({id:'main'});
       }
-      if(typeof name!=='string'||!name.trim()||name.trim().length>40||!['fox','panda','frog','lion','koala','penguin','owl','tiger'].includes(avatar))return reply({error:'Choose a name and avatar.'},400);
+      if(typeof name!=='string'||!name.trim()||name.trim().length>40||!(kind==='editProfile'&&active.isKids?avatar==='kids':['crimson','turquoise','periwinkle','gold','emerald'].includes(avatar)))return reply({error:'Choose a name and avatar.'},400);
       if(kind==='createProfile'){
         const id=crypto.randomUUID();
         await env.DB.prepare('INSERT INTO cinema_profiles(account,id,name,avatar) VALUES(?,?,?,?)').bind(account,id,name.trim(),avatar).run();
@@ -424,12 +526,14 @@ async function viewerLibrary(request,env){
       return reply({id:profileId});
     }
     if(kind==='photo'){
+      if(active.isKids)return reply({error:'Kids uses the orange mask.'},400);
       if(typeof photo!=='string'||!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(photo))return reply({},400);
       await env.DB.prepare('INSERT INTO viewer_profile(owner,photo) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET photo=excluded.photo').bind(owner,photo).run();
       return reply({ok:true});
     }
     if(raw.length>24000)return reply({},413);
     const key=item?.catalogKey||item?.subjectId;
+    if(active.isKids && !kidsTitles().has(String(key)))return reply({error:'This title is outside the Kids catalog.'},403);
     if(kind==='resumeVisibility'){
       if(typeof key!=='string'||!key||key.length>256||typeof remove!=='boolean')return reply({},400);
       await env.DB.prepare("UPDATE viewer_library SET item=json_set(item,'$.resumeHidden',?) WHERE owner=? AND kind='watched' AND title_id=?").bind(remove?1:0,owner,key).run();
