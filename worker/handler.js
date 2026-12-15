@@ -1,3 +1,55 @@
+// Read only public title metadata from the provider's server-rendered library.
+function readCatalog(html){
+  const payload=html.match(/id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  if(!payload)throw Error('No catalog');
+  const data=JSON.parse(payload[1]),items=[];
+  for(const row of data){
+    if(!row?.detailPath||!row.subjectId||!row.title)continue;
+    const field=k=>data[row[k]],cover=data[row.cover];
+    const art=img=>img&&/^https:\/\//.test(data[img.url])?{url:data[img.url],width:data[img.width],height:data[img.height]}:null;
+    const x={};
+    for(const k of ['subjectId','subjectType','title','releaseDate','duration','countryName','imdbRatingValue','detailPath','genre']){
+      const v=field(k);
+      if(typeof v==='string'||typeof v==='number')x[k]=v;
+    }
+    if(![1,2].includes(x.subjectType)||!x.title||!/^\d+$/.test(x.subjectId)||!/^[-\w]{1,300}$/.test(x.detailPath)||!art(cover)||field('hasResource')===false)continue;
+    if(['isPornographic','isAdult','adult'].some(k=>/^(true|1)$/i.test(field(k)))||/\b(adult|erotica|erotic|pornography|pornographic|xxx)\b/i.test(x.genre)||/\[CAM\]/i.test(x.title))continue;
+    if(x.subjectType===1&&x.genre==='Reality'&&!x.duration)continue;
+    x.cover=art(cover);
+    const still=art(field('stills'))||art(data[field('trailer')?.cover]);
+    if(still)x.stills=still;
+    x.description=String(field('description')||'').slice(0,350);
+    x.genre=(x.genre||'').split(',').map(g=>g.trim().replace(/^./,c=>c.toUpperCase())).join(',');
+    items.push(x);
+  }
+  return items;
+}
+const catalogFeeds={
+  'made-in-africa':['Nigeria','South Africa','Egypt','Kenya','Ghana','Morocco'],
+  'made-in-asia':['India','China','Japan','Indonesia','Korea','Thailand','Philippines'],
+  'k-dramas':['Korea'],anime:['Japan'],cartoons:['All'],movies:['All'],series:['All'],trending:['All']
+};
+async function catalogPage(url){
+  const reply=(body,status=200)=>Response.json(body,{status});
+  const key=url.searchParams.get('category'),page=Number(url.searchParams.get('page'));
+  if(!Object.hasOwn(catalogFeeds,key)||!Number.isInteger(page)||page<1)return reply({},400);
+  const markets=catalogFeeds[key],index=page-1;
+  const market=markets[index%markets.length],year=new Date().getUTCFullYear()-Math.floor(index/markets.length);
+  if(index>=markets.length*3)return reply({items:[],end:true});
+  const series=['series','k-dramas','anime'].includes(key)||(key==='cartoons'&&page%2===1);
+  const query=new URLSearchParams({genre:key==='anime'?'Anime':key==='cartoons'?'Animation':'All',country:market,year,sort:'Latest',classify:'All',tab:'library'});
+  try{
+    const source=key==='trending'?'https://moviebox.ph/web/movie':'https://moviebox.ph/web/'+(series?'tv-series':'movie')+'?'+query;
+    const r=await fetch(source,{signal:AbortSignal.timeout(9500),cf:{cacheEverything:true,cacheTtl:1800}});
+    if(!r.ok)throw Error();
+    const items=readCatalog(await r.text());
+    if(key==='trending')items.forEach(x=>x.trending=true);
+    return Response.json({items,end:key==='trending'||page===markets.length*3},{headers:{'Cache-Control':'public,max-age=900'}});
+  }catch{
+    // The client already holds the dated snapshot. Avoid returning it twice.
+    return Response.json({items:[],end:true,unavailable:true},{headers:{'Cache-Control':'public,max-age=60'}});
+  }
+}
 const actions=new Set(['trending','search','filter','detail','download']);
 const params=new Set(['action','subjectId','detailPath','season','episode','se','ep','page','perPage','keyword','region','subjectType']);
 const quotaMessage="The file host has reached its download quota for this copy. Try a different quality or check back later.";
@@ -737,6 +789,7 @@ export default {
         return new Response(json,{headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
       }catch{return fileError('Sports provider is unavailable.',502)}
     }
+    if(url.pathname==='/api/catalog')return catalogPage(url);
     if(url.pathname==='/api/file'||url.pathname==='/api/watch')return downloadFile(url.searchParams,request,url.pathname==='/api/watch');
     if(/^\/api\/movie\/MovieBox-pro2?$/.test(url.pathname)){
       if(!actions.has(url.searchParams.get('action')))return new Response(null,{status:400});
