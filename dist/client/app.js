@@ -192,7 +192,7 @@ function managedDownloads(el,x){
   choices.forEach((c,i)=>select.add(new Option(c.label,i)));
   select.selectedIndex=startingQuality(choices.map(c=>({label:c.label.split(' · ')[0]})));
   const update=()=>main.href=choices[select.selectedIndex].url;
-  main.before(label);links.slice(1).forEach(a=>a.remove());main.textContent='Download';main.className='btn primary';select.onchange=update;update();
+  main.before(label);links.slice(1).forEach(a=>a.remove());main.innerHTML=icon('downloads')+'Download';main.className='btn primary';select.onchange=update;update();
   if(!navigator.locks||!window.indexedDB||!('serviceWorker' in navigator)){
     main.addEventListener('click',()=>{el.querySelector('[data-download-status]').textContent='Check your browser’s Downloads for progress.'});
     return;
@@ -205,7 +205,7 @@ function managedDownloads(el,x){
     event.preventDefault();
     try{
       const scope=transferScope(),url=u.pathname+u.search;
-      const job={id:await transferId(scope,url),scope,url,title:x.title,titleId:id(x),art:landscapeArt(x),created:Date.now(),bytes:0,total:0,done:false};
+      const job={id:await transferId(scope,url),scope,url:url+'&attempt='+crypto.randomUUID(),title:x.title,titleId:id(x),art:landscapeArt(x),created:Date.now(),bytes:0,total:0,done:false};
       await beginTransfer(job,true);
     }catch{transferToast('Could not start download')}
   },{signal:el.transferEvents.signal});
@@ -362,7 +362,7 @@ async function deviceDownloads(root){
   window.addEventListener('setal-transfer',onUpdate);
   window.addEventListener('hashchange',()=>window.removeEventListener('setal-transfer',onUpdate),{once:true});
 }
-import {fixturesPage,leaveFixtures} from '/sports.js';
+import {fixturesPage,leaveFixtures,switchMatchTab} from '/sports.js';
 const app=document.querySelector('#app'), nav=document.querySelector('#nav');
 const icons={downloads:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',search:'<circle cx="10" cy="10" r="7"/><path d="m15.5 15.5 5 5"/>',play:'<path fill="currentColor" stroke="none" d="m6 3 15 9-15 9z"/>',plus:'<path d="M12 4v16M4 12h16"/>',check:'<path d="m4 12 5 5L20 6"/>'};
 Object.assign(icons,{
@@ -1303,7 +1303,7 @@ async function downloadSubtitles(el,query){
   const field=document.createElement('div');
   field.className='subtitle-download';
   field.innerHTML='<span data-picker>Loading subtitle languages…</span> <a hidden>Download subtitle</a><p class="hint" role="status"></p>';
-  el.querySelector('h2').after(field);
+  el.prepend(field);
   let language='';
   const slot=field.querySelector('[data-picker]'),fallback=field.querySelector('a'),note=field.querySelector('p');
   const subtitleURL=params=>{
@@ -1461,14 +1461,36 @@ async function explainPlaybackFailure(video,status){
   retry.onclick=()=>{status.replaceChildren();video.src=playbackUrl(source);startPlayer(video,status)};
   status.replaceChildren(document.createTextNode((messages[code]||'This stream could not play. Try another quality or retry playback.')+' '),retry);
 }
+function showPlayHint(video){
+  if(!video.isConnected||!video.paused||video.error)return;
+  document.querySelector('.playHint')?.remove();
+  const hint=document.createElement('div');
+  hint.className='playHint';
+  hint.setAttribute('role','status');
+  hint.textContent='Tap to play';
+  const nav=document.getElementById('nav')?.getBoundingClientRect();
+  if(nav?.height)hint.style.bottom=Math.max(16,window.innerHeight-nav.top+12)+'px';
+  document.body.append(hint);
+  const dismiss=()=>{
+    hint.remove();
+    video.removeEventListener('play',dismiss);
+    video.removeEventListener('error',dismiss);
+    window.removeEventListener('hashchange',dismiss);
+    clearTimeout(timer);
+  };
+  const timer=setTimeout(dismiss,2000);
+  video.addEventListener('play',dismiss);
+  video.addEventListener('error',dismiss);
+  window.addEventListener('hashchange',dismiss);
+}
 function startPlayer(video,status){
-  if(dataSaver()&&!video.currentTime){video.preload='none';status.textContent='Tap Play to start watching.';return}
   video.onplaying=()=>{status.textContent=''};
+  if(dataSaver()&&!video.currentTime){video.preload='none';showPlayHint(video);return}
   video.play().catch(error=>{
-    if(error.name==='NotAllowedError')status.textContent='Tap Play to start watching.';
+    if(error.name==='NotAllowedError')showPlayHint(video);
   });
 }
-function detail(x,tab,rev){if(tab==='overview'){titleOverview(x);return}const series=x.subjectType===2;app.innerHTML=mediaHeading(x)+'<section class="body"><div class="pageTabs">'+['overview','watch','downloads'].map(t=>'<a href="'+detailLink(x,t)+'" class="'+(tab===t?'on':'')+'">'+t[0].toUpperCase()+t.slice(1)+'</a>').join('')+'</div><div class="panel">'+(series?'<div id="episode"><p class="hint" data-season-count aria-live="polite">Checking available seasons…</p><label>Season <select id="season" disabled><option value="1">Season 1</option></select></label><label>Episode <select id="ep" disabled><option value="1">Episode 1</option></select></label></div>':'')+'<div id="sources">Checking availability…</div></div>'+titleRails(x)+'</section>';if(series){
+function detail(x,tab,rev){if(tab==='overview'){titleOverview(x);return}const series=x.subjectType===2;app.innerHTML=mediaHeading(x)+'<section class="body"><div class="pageTabs">'+['overview','watch','downloads'].map(t=>'<a href="'+detailLink(x,t)+'" class="'+(tab===t?'on':'')+'">'+t[0].toUpperCase()+t.slice(1)+'</a>').join('')+'</div><div class="'+(tab==='watch'?'watchGlass':'watchGlass downloadGlass')+'">'+(series?'<div id="episode"><p class="hint" data-season-count aria-live="polite">Checking available seasons…</p><label><select aria-label="Season" id="season" disabled><option value="1">Season 1</option></select></label><label><select aria-label="Episode" id="ep" disabled><option value="1">Episode 1</option></select></label></div>':'')+'<div id="sources">Checking availability…</div></div>'+titleRails(x)+'</section>';if(series){
   const parts=location.hash.split('/'),form=app.querySelector('#episode');
   for(const [sel,value] of [['#season',parts[3]],['#ep',parts[4]]]){
     if(/^[1-9]\d{0,3}$/.test(value||''))form.querySelector(sel).replaceChildren(new Option(value,value,true,true));
@@ -1482,8 +1504,7 @@ if(series){
   const form=document.querySelector('#episode'),season=form.querySelector('#season'),episode=form.querySelector('#ep');
   const seasons=data.seasons||[];
   if(seasons.length){
-    const count=seasons.length;
-    form.querySelector('[data-season-count]').textContent=count+' available season'+(count===1?'':'s');
+    form.querySelector('[data-season-count]').textContent='';
     season.replaceChildren(...seasons.map(row=>new Option('Season '+row.season,row.season)));
     const row=seasons.find(row=>row.season===Number(se))||seasons[0];
     season.value=String(row.season);season.disabled=false;
@@ -1515,7 +1536,7 @@ if(tab==='downloads'&&viewer){
 }
 const initialQuality=startingQuality(sources);
 
-el.innerHTML='<h2>'+(tab==='downloads'?'Download options':tab==='watch'?'Player':'Title overview')+'</h2>'+(tab==='overview'?'<p>'+esc([x.title,year(x),x.countryName,tags(x).join(', ')].filter(Boolean).join(' · '))+'</p>':'')+(sources.length?(tab==='watch'?'<video preload="'+(dataSaver()?'none':'auto')+'" controls playsinline src="'+esc(playbackUrl(sources[initialQuality].url))+'">'+'</video>':'')+sources.map((v,i)=>tab==='watch'?'<button class="btn" data-quality="'+i+'" aria-pressed="'+(i===initialQuality)+'">'+esc(v.label)+'</button>':'<a class="btn" href="'+esc(v.url)+'" data-dl="'+i+'">Download · '+esc(v.label)+' · '+esc(fileSize(data.sizesMB?.[v.label]))+'</a>').join(''):'<p>No stream or download links are available for this selection.</p>');el.insertAdjacentHTML('beforeend','<p role="status" data-download-status></p>');const player=el.querySelector('video');if(player){if(viewer)trackProgress(player,x,Number(se),Number(ep));expandPlayer(player);viewingControls(player,x,data.seasons||[],Number(se),Number(ep));startPlayer(player,el.querySelector("[data-download-status]"));attachCaptions(player,query)}if(tab==='downloads'){downloadSubtitles(el,query);managedDownloads(el,x)}if(series&&tab==='downloads'&&sources.length){const toggle=document.createElement('button');toggle.className='chip';toggle.textContent='Season downloads';el.append(toggle);toggle.onclick=()=>{toggle.remove();seasonDownloads(el,query,data)}}if(player){player.onerror=()=>explainPlaybackFailure(player,el.querySelector('[data-download-status]'));if(player.error)player.onerror()};
+el.innerHTML=(sources.length?(tab==='watch'?'<video aria-label="'+esc(x.title)+'" preload="'+(dataSaver()?'none':'auto')+'" controls playsinline src="'+esc(playbackUrl(sources[initialQuality].url))+'">'+'</video>':'')+sources.map((v,i)=>tab==='watch'?'<button class="btn" data-quality="'+i+'" aria-pressed="'+(i===initialQuality)+'">'+esc(v.label)+'</button>':'<a class="btn" href="'+esc(v.url)+'" data-dl="'+i+'">Download · '+esc(v.label)+' · '+esc(fileSize(data.sizesMB?.[v.label]))+'</a>').join(''):'<p>No stream or download links are available for this selection.</p>');el.insertAdjacentHTML('beforeend','<p role="status" data-download-status></p>');const player=el.querySelector('video');if(player){if(viewer)trackProgress(player,x,Number(se),Number(ep));expandPlayer(player);viewingControls(player,x,data.seasons||[],Number(se),Number(ep));startPlayer(player,el.querySelector("[data-download-status]"));attachCaptions(player,query)}if(tab==='downloads'){downloadSubtitles(el,query);managedDownloads(el,x)}if(series&&tab==='downloads'&&sources.length){const toggle=document.createElement('button');toggle.className='chip';toggle.textContent='Season downloads';el.append(toggle);toggle.onclick=()=>{toggle.remove();seasonDownloads(el,query,data)}}if(player){player.onerror=()=>explainPlaybackFailure(player,el.querySelector('[data-download-status]'));if(player.error)player.onerror()};
 let applied=initialQuality,pending=initialQuality;
 el.onclick=e=>{
   if(!player)return;
@@ -1537,7 +1558,7 @@ el.onclick=e=>{
   el.querySelector('[data-download-status]').replaceChildren();
   if(resume)startPlayer(player,el.querySelector('[data-download-status]'));
 };}catch(e){if(epoch!==rev||current!==token)return;if(series && !document.querySelector('#season')?.onchange)document.querySelector('[data-season-count]').textContent='Season list unavailable.';
-el.innerHTML='<p>'+esc((e.message.includes('detail path')||e.message.includes('matching copy'))?e.message:'The provider could not return playback or download links.')+'</p><button class="btn" id="retry">Try again</button>';document.querySelector('#retry').onclick=load}let trailer=safe(x.trailer?.videoAddress?.url);if(trailer&&epoch===rev&&current===token){let b=document.createElement('button');b.className='btn';b.textContent='Play trailer';b.onclick=()=>{el.innerHTML='<video controls playsinline autoplay src="'+esc(trailer)+'"></video>';expandPlayer(el.querySelector('video'))};el.append(b)}}load();}
+el.innerHTML='<p>'+esc((e.message.includes('detail path')||e.message.includes('matching copy'))?e.message:'The provider could not return playback or download links.')+'</p><button class="btn" id="retry">Try again</button>';document.querySelector('#retry').onclick=load}}load();}
 const watched=[];
 const accountButton=document.querySelector('.user');
 let viewer=null,accountError=false;
@@ -1786,14 +1807,27 @@ function sortedWatchlist(){
 document.addEventListener('change',event=>{
   if(event.target.id==='watch-order'){localStorage.setItem('sc-list-order',JSON.stringify(event.target.value));accountPage('watchlist');document.querySelector('#watch-order')?.focus()}
 });
+async function signupProof(email,website){
+  const r=await accountFetch('/api/auth/signup-check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,website})});
+  const {challenge,error}=await r.json();
+  if(!r.ok||!challenge)throw Error(error||'Could not check signup. Try again.');
+  const encoder=new TextEncoder();
+  for(let base=0;base<131072;base+=32){
+    const hashes=await Promise.all(Array.from({length:32},(_,i)=>crypto.subtle.digest('SHA-256',encoder.encode(challenge+':'+(base+i)))));
+    const offset=hashes.findIndex(hash=>new DataView(hash).getUint16(0)<16);
+    if(offset>=0)return {challenge,nonce:base+offset};
+  }
+  throw Error('Signup check timed out. Please try again.');
+}
 function signInPanel(page){
-  app.innerHTML='<section class="account-page auth-screen"><div class="auth-box"><div class="account-heading"><h1>Sign in</h1></div><div class="access-panel"><a class="btn google-auth" data-google hidden target="_top" href="/api/auth/google">Continue with Google</a><form data-auth><label data-name>Your name<input name="name" autocomplete="name" maxlength="80"></label><label>Email<input type="email" name="email" autocomplete="username" required maxlength="254"></label><label>Password<input name="password" type="password" required maxlength="256"></label><button class="btn primary" type="submit"></button><p role="status"></p></form><div class="account-tabs"><button type="button" data-mode="login">Sign in</button><button type="button" data-mode="find">Find your account</button><button type="button" data-mode="register">Create account</button></div></div></div></section>';
+  app.innerHTML='<section class="account-page auth-screen"><div class="auth-box"><div class="account-heading"><h1>Sign in</h1></div><div class="access-panel"><a class="btn google-auth" data-google hidden target="_top" href="/api/auth/google">Continue with Google</a><form data-auth><input type="text" name="website" tabindex="-1" aria-hidden="true" autocomplete="off" disabled style="position:absolute;clip-path:inset(100%);width:1px;height:1px;pointer-events:none"><label data-name>Your name<input name="name" autocomplete="name" maxlength="80"></label><label>Email<input type="email" name="email" autocomplete="username" required maxlength="254"></label><label>Password<input name="password" type="password" required maxlength="256"></label><button class="btn primary" type="submit"></button><p role="status"></p></form><div class="account-tabs"><button type="button" data-mode="login">Sign in</button><button type="button" data-mode="find">Find your account</button><button type="button" data-mode="register">Create account</button></div></div></div></section>';
   const form=app.querySelector('[data-auth]'),notice=form.querySelector('[role=status]'),google=app.querySelector('[data-google]');
   fetch('/api/auth/options').then(r=>r.json()).then(data=>{google.hidden=!data.google}).catch(()=>{});
   let mode;
   function choose(next){
     app.querySelector('.account-heading h1').textContent=next==='register'?'Create an account':next==='find'?'Find your account':'Sign in';
     mode=next;const create=mode==='register',find=mode==='find';
+    form.elements.website.disabled=!create;
     form.elements.password.closest('label').hidden=find;form.elements.password.disabled=find;
     form.querySelector('[data-name] input').disabled=!create;
     form.querySelector('[data-name]').hidden=!create;form.elements.name.required=create;
@@ -1809,11 +1843,20 @@ function signInPanel(page){
   if(new URLSearchParams(location.search).has('signedout')){notice.textContent='You’re signed out.';window.history.replaceState(null,'',location.pathname+location.hash)}
   if(new URLSearchParams(location.search).has('signin')){notice.textContent='Google sign-in did not finish. Try again or use email.';window.history.replaceState(null,'',location.pathname+location.hash)}
   form.onsubmit=async e=>{
-    e.preventDefault();const submit=form.querySelector('button');submit.disabled=true;notice.textContent='Signing in…';
+    e.preventDefault();const submit=form.querySelector('button');if(submit.disabled)return;
+    const tabs=app.querySelectorAll('[data-mode]');
+    for(const tab of tabs)tab.disabled=true;
+    submit.disabled=true;notice.textContent=mode==='register'?'Checking signup…':'Signing in…';
     try{
       const headers={'Content-Type':'application/json'};
       if(mode!=='find')headers['X-SCinema-Client']='tab';
-      const r=await accountFetch('/api/auth/'+mode,{method:'POST',headers,body:JSON.stringify(Object.fromEntries(new FormData(form)))});
+      const body=Object.fromEntries(new FormData(form));
+      if(mode==='register'){
+        Object.assign(body,await signupProof(body.email,body.website));
+        if(!form.isConnected)return;
+        notice.textContent='Creating account…';
+      }
+      const r=await accountFetch('/api/auth/'+mode,{method:'POST',headers,body:JSON.stringify(body)});
       const result=await r.json();if(!r.ok)throw Error(result.error||'Sign-in failed.');
       if(mode==='find'&&result.emailLink){notice.textContent='If this email belongs to an account, look for a sign-in link in your inbox.';return}
       if(mode==='find'&&!result.canContinue){
@@ -1825,7 +1868,7 @@ function signInPanel(page){
         throw Error('Your browser could not keep this session. Open SCinema in its own tab and sign in.');
       }
       paintAccount();accountPage(page);
-    }catch(error){notice.textContent=error.message}finally{submit.disabled=false}
+    }catch(error){notice.textContent=error.message}finally{submit.disabled=false;for(const tab of tabs)tab.disabled=false}
   };
 }
 
@@ -1972,7 +2015,7 @@ if(viewer&&!kidsMode()){
   const local=read('sc-downloads-'+(viewer.email||'guest'),[]);
   for(const entry of local)if(!history.some(h=>h.title===entry.title&&h.label===entry.label))history.push(entry);
 }
-window.onhashchange=()=>{genre='All';window.scrollTo(0,0);route()};route();
+window.onhashchange=()=>{if(!kidsMode()&&switchMatchTab(location.hash))return;genre='All';window.scrollTo(0,0);route()};route();
 let refreshStarted=0;
 async function refreshMovies(){
   if(kidsMode()||dataSaver()||document.hidden||Date.now()-refreshStarted<300000)return;

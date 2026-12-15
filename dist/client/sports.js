@@ -92,9 +92,11 @@ function mediaActions(panel,d,signal,id){
   const e=d.event,ended=e.state==='post';
   const controls=document.createElement('div'),stage=document.createElement('div');
   controls.className='coverage-actions';
-  panel.replaceChildren(controls,stage);
-  let request;
-  function stop(){request?.abort()}
+  const replayStage=document.createElement('div');
+  replayStage.hidden=true;
+  panel.replaceChildren(controls,stage,replayStage);
+  let request,replayRequest,wasPlaying=false;
+  function stop(){request?.abort();replayRequest?.abort()}
   panel.cancelCoverage=()=>{stop();signal.removeEventListener('abort',stop)};
   signal.addEventListener('abort',stop,{once:true});
   function action(label,kind,direct){
@@ -102,10 +104,30 @@ function mediaActions(panel,d,signal,id){
     btn.className='watch-game';
     btn.innerHTML=mediaIcon(kind);btn.append(label);
     btn.onclick=()=>{
-      stop();
-      request=new AbortController();
-      for(const other of controls.children)other.setAttribute('aria-pressed',String(btn===other));
+      if(btn.getAttribute('aria-pressed')==='true')return;
+      const replay=replayStage.querySelector('video');
+      request?.abort();
       stage.replaceChildren();
+      for(const other of controls.children)other.setAttribute('aria-pressed',String(btn===other));
+      if(kind==='replay'){
+        replayStage.hidden=false;
+        if(replay&&!replay.error){
+          if(wasPlaying)replay.play().catch(()=>{});
+          return;
+        }
+        replayRequest?.abort();
+        replayRequest=new AbortController();
+        replayStage.replaceChildren();
+        void matchVideo(replayStage,e,replayRequest.signal,id,kind,direct);
+        return;
+      }
+      if(!replayStage.hidden){
+        wasPlaying=!!replay&&!replay.paused&&!replay.ended;
+        if(replay&&!replay.error){replay.autoplay=false;replay.pause()}
+        else replayRequest?.abort();
+        replayStage.hidden=true;
+      }
+      request=new AbortController();
       void matchVideo(stage,e,request.signal,id,kind,direct);
     };
     controls.append(btn);
@@ -115,6 +137,8 @@ function mediaActions(panel,d,signal,id){
   if(d.highlight||ended||id){
     const clip=d.highlight;
     const label=clip?.title&&!/highlights|recap/i.test(clip.title)?'Match clip':'Highlights';
+    const otherClip=clip&&label==='Match clip'&&ended&&e.clipQuery;
+    if(otherClip)action('Highlights','clip');
     const button=action(label,'clip',clip);
     if(clip?.poster?.startsWith('https://')){
       const cover=document.createElement('button'),img=document.createElement('img');
@@ -162,6 +186,30 @@ async function matchVideo(panel,event,signal,providerId,kind,direct){
     if(click)refreshed=false;
     message('Checking match coverage…',false);
     try{
+      if(kind==='clip'&&!direct&&event.clipQuery){
+        const result=await json(event.clipQuery,signal).catch(()=>null);
+        if(signal.aborted)return;
+        const clips=result?.clips?.filter?.(c=>/^[a-zA-Z0-9_-]{11}$/.test(c.id));
+        if(clips?.length){
+          const frame=document.createElement('iframe'),choices=document.createElement('div'),link=document.createElement('a');
+          frame.allow='fullscreen; picture-in-picture; encrypted-media';
+          frame.allowFullscreen=true;
+          frame.referrerPolicy='strict-origin-when-cross-origin';
+          link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open on YouTube ↗';
+          link.className='clip-link';
+          function play(c){
+            frame.title=c.title;
+            frame.src='https://www.youtube-nocookie.com/embed/'+c.id;
+            link.href='https://www.youtube.com/watch?v='+c.id;
+            [...choices.children].forEach((btn,i)=>btn.setAttribute('aria-pressed',String(clips[i]===c)));
+          }
+          if(clips.length>1)clips.forEach((c,i)=>{
+            const btn=document.createElement('button');btn.className='chip';btn.textContent='Clip '+(i+1);
+            btn.title=c.title;btn.onclick=()=>play(c);choices.append(btn);
+          });
+          body.replaceChildren(frame,choices,link);play(clips[0]);return;
+        }
+      }
       let sources=direct?[direct]:[];
       const missing=kind==='clip'?'No highlights have been posted yet.':ended?'No replay yet.':event.state==='pre'?'This match hasn’t started yet. Check back at game time.':'There’s no live feed for this fixture right now.';
       if(!direct){
@@ -244,6 +292,11 @@ async function matchVideo(panel,event,signal,providerId,kind,direct){
   }
   await lookup();
 }
+let changeTab;
+export function switchMatchTab(hash){
+  if(!hash.startsWith('#sports/')||!changeTab)return false;
+  return changeTab(new URLSearchParams(hash.slice(8)));
+}
 async function report(root,q,league,signal){
   const back=link(q,{id:null,tab:null,competition:null});
   root.innerHTML='<section class="page sports-page"><a href="'+back+'">‹ Fixtures</a><div class="panel" role="status">Loading match centre…</div></section>';
@@ -260,7 +313,7 @@ async function report(root,q,league,signal){
     if(!label||!currentEvent||currentEvent.state==='post'&&label==='LIVE'||providerResult(confirmed)==='Full time'&&label==='LIVE')return;
     confirmed=m;
     const state=label==='LIVE'?'in':'post';
-    if(currentEvent.state!==state&&!player?.querySelector('video')){
+    if(currentEvent.state!==state&&!player?.querySelector('video,iframe')){
       currentEvent={...currentEvent,state};
       if(player)mediaActions(player,{event:currentEvent},signal);
     }
@@ -289,7 +342,28 @@ async function report(root,q,league,signal){
     },applyProvider);
   }
   function basic(e){return {event:e,venue:e.venue,plays:[],squads:[],stats:[],partial:true}}
-  let showingComments=false;
+  let showingComments=false,lastReport,loadingLineups=false;
+  const tabKey=query=>{
+    const copy=new URLSearchParams(query);
+    copy.delete('tab');copy.sort();return copy.toString();
+  };
+  changeTab=next=>{
+    if(signal.aborted||!lastReport||!player?.isConnected||tabKey(next)!==tabKey(q))return false;
+    q=next;
+    paintReport(lastReport,true);
+    if(q.get('tab')==='lineups'&&!params.has('lineups')&&!loadingLineups){
+      loadingLineups=true;
+      const query=new URLSearchParams(params);
+      query.set('id',id);query.set('lineups','1');
+      json('/api/fixtures?'+query,signal).then(full=>{
+        if(signal.aborted||!usable(full.event))return;
+        params.set('lineups','1');
+        paintReport({...lastReport,...full},true);
+      }).catch(()=>{}).finally(()=>{loadingLineups=false});
+    }
+    return true;
+  };
+  signal.addEventListener('abort',()=>{changeTab=null},{once:true});
   const painted=usable(event);
   if(painted)paintReport(basic(event));
   let timer;
@@ -301,8 +375,7 @@ async function report(root,q,league,signal){
         const next=await json('/api/fixtures?'+params+'&id='+encodeURIComponent(id),signal);
         if(signal.aborted)return;
         if(usable(next.event)){
-          const runningPlayer=root.querySelector('.match-media video');
-          if(!runningPlayer)paintReport({plays:[],stats:[],squads:[],...next});
+          paintReport({plays:[],stats:[],squads:[],...next});
           if(next.event.state==='post')return;
         }
       }catch{}
@@ -331,9 +404,11 @@ async function report(root,q,league,signal){
     else root.innerHTML='<section class="page sports-page"><h1>'+escape(league[1])+'</h1><p>The provider could not load this fixture.</p><button class="chip" data-refresh>Retry match</button> <a href="'+back+'">Browse fixtures</a></section>';
     if(!usable(event))root.querySelector('[data-refresh]').onclick=()=>fixturesPage(root,q.toString());
   }
-  function paintReport(d){
+  function paintReport(d,tabOnly=false){
+  lastReport=d;
   const e=d.event,[home,away]=e.teams;
   d.sport=league[3];
+  if(d.sport!=='tennis')e.clipQuery='/api/fixtures?'+new URLSearchParams({league:competition,id,date:q.get('date'),clips:'1'});
   const tabs={info:'Info',summary:'Summary',stats:'Stats',lineups:'Line-ups',table:'Table',h2h:'H2H'};
   if(league[3]==='tennis'){tabs.lineups='Players';tabs.table='Sets'}else if(league[3]!=='soccer'){tabs.lineups='Roster';tabs.table='Standings'}
   const chosen=q.get('tab'),tab=Object.hasOwn(tabs,chosen)?chosen:'summary';
@@ -363,15 +438,27 @@ async function report(root,q,league,signal){
     if(btn){showingComments=btn.dataset.comments==='1';body.innerHTML=summaryView(d,showingComments)}
   };
   const media=layout.querySelector('.match-media');
-  if(!player||(!player.querySelector('video')&&!player.dataset.open)){
+  if(!tabOnly&&(!player||(!player.querySelector('video,iframe')&&!player.dataset.open))){
     player?.cancelCoverage?.();
     player=document.createElement('div');
     mediaActions(player,d,signal);
     player.onclick=()=>player.dataset.open='1';
   }
-  media.append(player);
-  root.replaceChildren(layout.firstElementChild);
-  startClock(e);
+  // Moving a connected iframe, even briefly, resets its browsing context.
+  if(player?.isConnected&&root.contains(player)){
+    const nav=root.querySelector('.report-tabs');
+    for(const item of nav.querySelectorAll('a')){
+      const key=new URL(item.href).hash.slice(8);
+      if(new URLSearchParams(key).get('tab')===tab)item.setAttribute('aria-current','page');
+      else item.removeAttribute('aria-current');
+    }
+    root.querySelector('.report-body').replaceWith(body);
+    if(!tabOnly)root.querySelector('.scoreboard').replaceWith(layout.querySelector('.scoreboard'));
+  }else{
+    media.append(player);
+    root.replaceChildren(layout.firstElementChild);
+  }
+  if(!tabOnly)startClock(e);
   if(d.partial){
     const retry=document.createElement('button');retry.className='chip';retry.textContent='Refresh match details';
     retry.onclick=()=>fixturesPage(root,q.toString());body.append(retry);
@@ -459,7 +546,11 @@ function lineupCards(d,sport){
     return '<div class="team-cols">'+groups.map((html,i)=>'<div><strong class="staff-team">'+escape(teams[i].name)+'</strong>'+(html||'<small class="unreported">Not reported</small>')+'</div>').join('')+'</div>';
   }
   const referees=officials.map(p=>row(p,umpire?'U':'R',[p.role,p.country].filter(Boolean).join(' · '))).join('');
-  return card(title,referees)+card('Injuries &amp; Suspensions',columns('absences'))+card('Coaches',columns('coaches'));
+  const injuries=columns('absences'),coaches=columns('coaches');
+  const source=d.teamNews?'<p class="source-note">Pre-match team news · <a href="https://www.bundesliga.com/de/bundesliga/news/voraussichtliche-aufstellungen-13-spieltag-ausfalle-verletzungen-sperren-40358" target="_blank" rel="noopener">Bundesliga</a> · <a href="https://app.fcbayern.com/en/news/matchpreviews/2026/12/preview-hoffenheim-bayern-bundesliga-matchday-13" target="_blank" rel="noopener">FC Bayern</a></p>':'';
+  const missing=[!referees&&title,!injuries&&'Injuries &amp; Suspensions',!coaches&&'Coaches'].filter(Boolean);
+  return (referees?card(title,referees):'')+(injuries?card('Injuries &amp; Suspensions',injuries):'')+(coaches?card('Coaches',coaches):'')+source+
+    (missing.length?'<p class="source-note">'+(d.partial?'Checking match details…':'Unavailable for this fixture · '+missing.join(' · '))+'</p>':'');
 }
 function sportRoster(d,sport){
   if(sport==='soccer')return formations(d);
