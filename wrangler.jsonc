@@ -1,6 +1,7 @@
 {
   "name": "setal-cinema",
   "main": "cloudflare.mjs",
+  "keep_vars": true,
   "compatibility_date": "2026-01-01",
   "build": { "command": "if [ ! -f scripts/build.mjs ]; then python3 prepare-source.py; fi && node scripts/build.mjs" },
   "rules": [{"type":"Text","globs":["**/*.sql"],"fallthrough":true}],
