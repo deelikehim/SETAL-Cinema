@@ -84,7 +84,55 @@ async function downloadFile(params,request,watch){
 }
 const captionCache=new Map();
 let captionCatalog;
-async function subtitleTracks(slug,season,episode,subject,key){
+// Stable routing across workers for the lifetime of each playback or download.
+// Temporary health state is local to this worker. Never log signed request URLs.
+const cineHealth=new Map();
+function cineKeys(env){
+  return [...new Set([env.CINEBASE_API_KEY,env.CINEBASE_API_KEY_2,env.CINEBASE_API_KEY_3]
+    .map(k=>k?.trim()).filter(Boolean))];
+}
+async function cineFetch(env,target,session,init,timeout){
+  const keys=cineKeys(env);
+  if(!keys.length)return new Response(null,{status:503});
+  let hash=2166136261;
+  for(const c of session)hash=Math.imul(hash^c.charCodeAt(0),16777619);
+  const first=(hash>>>0)%keys.length;
+  const order=keys.slice(first).concat(keys.slice(0,first));
+  let status=503;
+  for(const key of order){
+    if(init.signal?.aborted)throw init.signal.reason;
+    const health=cineHealth.get(key);
+    if(health?.until>Date.now()){status=health.status;continue}
+    const url=new URL(target);
+    url.searchParams.set('apikey',key);
+    const controller=new AbortController();
+    const signal=init.signal&&AbortSignal.any?AbortSignal.any([init.signal,controller.signal]):controller.signal;
+    if(init.signal&&!AbortSignal.any)init.signal.addEventListener('abort',()=>controller.abort(),{once:true});
+    // Bound time to headers only. Long responses may continue uninterrupted.
+    const timer=setTimeout(()=>controller.abort(),timeout);
+    let res;
+    try{
+      res=await fetch(url,{...init,signal});
+    }catch(err){
+      if(init.signal?.aborted)throw err;
+      status=controller.signal.aborted?504:502;
+    }finally{
+      clearTimeout(timer);
+    }
+    if(res){
+      status=res.status;
+      // Preserve content restrictions, account billing limits and range errors.
+      if(![401,408,500,502,503,504].includes(status)||res.headers.has('Retry-After')){
+        cineHealth.delete(key);
+        return res;
+      }
+      await res.body?.cancel().catch(()=>{});
+    }
+    cineHealth.set(key,{status,until:Date.now()+(status===401?300000:12000)});
+  }
+  return new Response(null,{status});
+}
+async function subtitleTracks(slug,season,episode,subject,env){
   if(!subject){
     captionCatalog??=new Map(Object.values(JSON.parse(pages['/catalog.json'].body)).flat().filter(x=>x.detailPath&&x.subjectId).map(x=>[x.detailPath,String(x.subjectId)]));
     subject=captionCatalog.get(slug)||'';
@@ -95,14 +143,15 @@ async function subtitleTracks(slug,season,episode,subject,key){
   if(season){params.set('season',season);params.set('episode',episode)}
   const base='https://api.globalmovie.site/proxy-api/api/';
   const feeds=[];
-  if(key)feeds.push([new URL('subtitles?'+new URLSearchParams([...params,['apikey',key]]),base),'GlobalMovie subtitles']);
+  if(cineKeys(env).length)feeds.push([new URL('subtitles?'+params,base),'GlobalMovie subtitles',true]);
   feeds.push([new URL((season?'tv?':'movie?')+params,base),'GlobalMovie title']);
   if(/^\d+$/.test(subject))feeds.push([new URL('https://api.omegatech.app/api/movie/MovieBox-pro2?'+new URLSearchParams({action:'download',subjectId:subject,detailPath:slug,season,episode,se:season,ep:episode})),'MovieBox subtitles']);
   let empty=false;
   const failures=[];
-  for(const [url,label] of feeds){
+  for(const [url,label,keyed] of feeds){
     try{
-      const res=await fetch(url,{redirect:'manual',headers:{Accept:'application/json'},signal:AbortSignal.timeout(7000)});
+      const init={redirect:'manual',headers:{Accept:'application/json'},signal:AbortSignal.timeout(7000)};
+      const res=keyed?await cineFetch(env,url,cacheKey,init,3500):await fetch(url,init);
       if(!res.ok){failures.push(label+' returned HTTP '+res.status);continue}
       const data=await res.json();
       if(data.error||data.success===false||Number(data.statusCode)>=400){failures.push(label+' reported a provider error');continue}
@@ -136,7 +185,7 @@ async function mediaExtras(url,env){
       if(Number(info?.season)!==season||!Number.isSafeInteger(Number(info.maxEp))||Number(info.maxEp)<1)return fileError('Season unavailable.',404);
       return Response.json({count:Number(info.maxEp)});
     }
-    const tracks=await subtitleTracks(slug,season,episode,q.get('subjectId')||'',env.CINEBASE_API_KEY);
+    const tracks=await subtitleTracks(slug,season,episode,q.get('subjectId')||'',env);
     if(tracks instanceof Response)return tracks;
     const language=q.get('language');
     if(!language&&!q.has('track'))return Response.json(tracks.map(t=>({id:String(t.id),language:t.lan==='in_id'?'id':t.lan,label:t.lanName||t.lan})));
@@ -190,15 +239,15 @@ async function cinebase(url,request,env){
     }
     const raw=qualities.get(q.get('quality'));
     if(!raw)return fileError('This quality is unavailable.',404);
-    if(!env.CINEBASE_API_KEY)return fileError('The media provider key is missing.',503);
+    if(!cineKeys(env).length)return fileError('The media provider key is missing.',503);
     const downloading=url.pathname.endsWith('/download');
     const target=new URL(downloading?'dl':'stream',base);
     target.searchParams.set('url',raw);target.searchParams.set('dp',slug);
-    target.searchParams.set('apikey',env.CINEBASE_API_KEY);
     if(downloading)target.searchParams.set('name',slug+'.mp4');
     const headers=new Headers();
     for(const name of ['Range','If-Range'])if(request.headers.has(name))headers.set(name,request.headers.get(name));
-    const media=await fetch(target,{method:request.method,headers,signal:request.signal,redirect:'follow'});
+    const session=q.get('attempt')?.slice(0,64)||JSON.stringify([slug,season,episode,q.get('quality'),downloading]);
+    const media=await cineFetch(env,target,session,{method:request.method,headers,signal:request.signal,redirect:'follow'},15000);
     if(!media.ok||! /^(video\/|application\/(octet-stream|mp4|force-download|x-download))/i.test(media.headers.get('Content-Type')||'')){
       await media.body?.cancel();
       return fileError(media.status===402?'CineBase streaming credit is exhausted.':media.status===401||media.status===403?'CineBase denied access to this file.':'CineBase could not deliver this video.',media.ok?502:media.status);
@@ -260,6 +309,44 @@ async function issueSession(request,db,account){
   const tab=request.method==='POST'&&request.headers.get('X-SCinema-Client')==='tab';
   const res=authJson(tab?{ok:true,tabSession:token}:{ok:true});res.headers.append('Set-Cookie',cookie(sessionCookie,token,age));return res;
 }
+// Signup budgets are separate from password login. Only trust the edge address.
+function signupAddress(request){
+  const ip=request.headers.get('CF-Connecting-IP')||'';
+  if(!ip.includes(':'))return ip;
+  const [left,right='']=ip.split('::');
+  const parts=v=>v?v.split(':'):[];
+  const a=parts(left),b=parts(right);
+  return [...a,...Array(Math.max(0,8-a.length-b.length)).fill('0'),...b].slice(0,4).map(n=>parseInt(n,16).toString(16)).join(':');
+}
+async function signupBudget(db,ip,phase,limit,period){
+  const now=Date.now(),bucket='signup:'+phase+':'+await digest(ip||'shared');
+  const row=await db.prepare('INSERT INTO sc_login_attempts VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET n=CASE WHEN expires<=? THEN 1 ELSE n+1 END, expires=CASE WHEN expires<=? THEN excluded.expires ELSE expires END RETURNING n,expires').bind(bucket,now+period,now,now).first();
+  if(row.n===1)await db.prepare('DELETE FROM sc_login_attempts WHERE expires<=?').bind(now).run();
+  if(row.n<=(ip?limit:limit*20))return null;
+  const seconds=Math.max(1,Math.ceil((row.expires-now)/1000));
+  const res=authJson({error:'Too many signup attempts. Try again in '+Math.ceil(seconds/60)+' min.'},429);
+  res.headers.set('Retry-After',String(seconds));
+  return res;
+}
+async function signupCheck(db,request,email,body,issue){
+  const ip=signupAddress(request);
+  const blocked=await signupBudget(db,ip,'checks',24,600000);
+  if(blocked)return blocked;
+  const denied=()=>authJson({error:'Signup check failed or expired. Please try again.'},403);
+  if(body.website!=='')return denied();
+  const challenge=issue?randomToken():body.challenge;
+  if(typeof challenge!=='string'||!/^[a-f0-9]{64}$/.test(challenge))return denied();
+  const bucket='proof:'+await digest(JSON.stringify([challenge,ip,email]));
+  if(issue){
+    await db.prepare('INSERT INTO sc_login_attempts VALUES(?,0,?)').bind(bucket,Date.now()+120000).run();
+    return authJson({challenge});
+  }
+  if(!Number.isSafeInteger(body.nonce)||body.nonce<0||!(await digest(challenge+':'+body.nonce)).startsWith('000'))return denied();
+  // Atomic consumption prevents duplicate submissions from reusing a proof.
+  const used=await db.prepare('DELETE FROM sc_login_attempts WHERE bucket=? AND expires>? RETURNING n').bind(bucket,Date.now()).first();
+  if(!used)return denied();
+  return signupBudget(db,ip,'create',5,3600000);
+}
 async function authRoute(request,env,path){
   const url=new URL(request.url),db=env.DB;
   try{
@@ -280,6 +367,8 @@ async function authRoute(request,env,path){
       if(!info.ok)return back(false);
       const user=await info.json();
       if(!user.sub||!user.email||user.email_verified!==true)return back(false);
+      const known=await db.prepare("SELECT id FROM sc_login_accounts WHERE method='google' AND login=?").bind(user.sub).first();
+      if(!known&&await signupBudget(db,signupAddress(request),'create',5,3600000))return back(false);
       await db.prepare("INSERT INTO sc_login_accounts(id,name,email,method,login) VALUES(?,?,?,'google',?) ON CONFLICT(method,login) DO UPDATE SET name=excluded.name,email=excluded.email").bind(crypto.randomUUID(),String(user.name||user.email).slice(0,80),user.email,user.sub).run();
       const account=await db.prepare("SELECT id FROM sc_login_accounts WHERE method='google' AND login=?").bind(user.sub).first();
       const session=await issueSession(request,db,account),res=back(true);res.headers.append('Set-Cookie',session.headers.get('Set-Cookie'));return res;
@@ -317,17 +406,24 @@ async function authRoute(request,env,path){
       if(!link)return authJson({error:'This link has expired or was already used. Request another link.'},401);
       return issueSession(request,db,{id:link.account});
     }
-    if(!['register','login'].includes(path))return authJson({},404);
-    const now=Date.now(),bucket=await digest((request.headers.get('CF-Connecting-IP')||'shared')+'|'+Math.floor(now/600000));
-    const attempts=await db.prepare('INSERT INTO sc_login_attempts VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET n=n+1 RETURNING n').bind(bucket,now+600000).first();
-    if(attempts.n===1)await db.prepare('DELETE FROM sc_login_attempts WHERE expires<?').bind(now).run();
-    if(attempts.n>40)return authJson({error:'Too many attempts. Try again in ten minutes.'},429);
+    if(!['register','signup-check','login'].includes(path))return authJson({},404);
+    if(path==='login'){
+      const now=Date.now(),bucket=await digest((request.headers.get('CF-Connecting-IP')||'shared')+'|'+Math.floor(now/600000));
+      const attempts=await db.prepare('INSERT INTO sc_login_attempts VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET n=n+1 RETURNING n').bind(bucket,now+600000).first();
+      if(attempts.n===1)await db.prepare('DELETE FROM sc_login_attempts WHERE expires<?').bind(now).run();
+      if(attempts.n>40)return authJson({error:'Too many attempts. Try again in ten minutes.'},429);
+    }
     const raw=await request.text();if(raw.length>2000)return authJson({},413);
     let body;try{body=JSON.parse(raw)}catch{return authJson({},400)}
+    if(!body||typeof body!=='object')return authJson({},400);
     const email=String(body.email||'').trim().toLowerCase(),name=String(body.name||'').trim(),password=body.password;
-    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||typeof password!=='string'||!password.length||password.length>256)return authJson({error:'Enter a valid email and password.'},400);
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254)return authJson({error:'Enter a valid email.'},400);
+    if(path==='signup-check')return await signupCheck(db,request,email,body,true);
+    if(typeof password!=='string'||!password.length||password.length>256)return authJson({error:'Enter a valid email and password.'},400);
     if(path==='register'){
       if(!name||name.length>80||password.length<12)return authJson({error:'Enter a name and a password of at least 12 characters.'},400);
+      const blocked=await signupCheck(db,request,email,body,false);
+      if(blocked)return blocked;
       const salt=randomToken(),id=crypto.randomUUID(),hash=await passwordHash(password,salt);
       const result=await db.prepare("INSERT INTO sc_login_accounts VALUES(?,?,?,'password',?,?,?) ON CONFLICT(method,login) DO NOTHING").bind(id,name,email,email,salt,hash).run();
       if(!result.meta.changes)return authJson({error:'Could not create this account. Try signing in.'},409);
@@ -606,7 +702,7 @@ export default {
       return result;
     }
     if(['/api/cinebase/options','/api/cinebase/download'].includes(url.pathname))return cinebase(url,request,env);
-    if(url.pathname==='/api/fixtures')return fixturesApi(url);
+    if(url.pathname==='/api/fixtures')return fixturesApi(url,env);
     if(url.pathname==='/api/sports/feed'){
       const action=url.searchParams.get('action');
       if(!['leagues','matches','live','stream','news','aggregate','info'].includes(action))return fileError('Unknown sports action.',400);
