@@ -381,7 +381,7 @@ function read(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{retur
 const cached=await fetch('/catalog.json').then(r=>r.json()), records=new Map(), library=[], history=[];
 let home=cached.home,feature=0,genre='All',epoch=0,timer,results=[],lastQuery='',searchState='',lookup=0;
 const remember=x=>{const recordKey=x?.catalogKey||x?.subjectId;if(!recordKey)return;let old=records.get(String(recordKey))||{};records.set(String(recordKey),{...old,...x,detailPath:x.detailPath||old.detailPath})};
-[...(cached.kidsClassics||[]),...cached.worldCinema,...cached.nollywood,...cached.bollywood,...cached.africa,...cached.asia,...cached.search,...home].forEach(remember);
+[...(cached.recent||[]),...(cached.kidsClassics||[]),...cached.worldCinema,...cached.nollywood,...cached.bollywood,...cached.africa,...cached.asia,...cached.search,...home].forEach(remember);
 let featured=[];
 const synopses={'Kingdom of the Planet of the Apes':'Generations after Caesar, a young ape sets out on a journey that will reshape the future of apes and humans alike.','Wednesday':'At Nevermore Academy, Wednesday Addams follows a trail of strange murders while learning to master her psychic gifts.','Stranger Things':'In Hawkins, Indiana, a missing boy leads his friends into a mystery that reaches far beyond their quiet town.','The Lord of the Rings: The Rings of Power':'Across Middle-earth, an ancient evil begins to stir as unlikely allies face a rising darkness.'};
 Object.assign(synopses,{
@@ -563,61 +563,143 @@ function collectionTitles(key){
   for(let rank=0;all.length<seen.size;rank++)for(const films of pools.values())if(films[rank])all.push(films[rank]);
   return all;
 }
-function collectionShelf(key){return shelf(collectionNames[key],collectionTitles(key).slice(0,6),key)}
+const browseNames={...collectionNames,anime:'Anime',cartoons:'Cartoons',movies:'Movies',series:'TV series',trending:'Trending now','new-releases':'New Releases · 2026'};
+function newestTitles(items,classic=false,now=new Date()){
+  const today=now.toISOString().slice(0,10),cut=new Date(now);
+  cut.setUTCFullYear(cut.getUTCFullYear()-2);
+  const since=cut.toISOString().slice(0,10),unique=new Map();
+  for(const x of items){
+    if(!x?.title||adultMovie(x))continue;
+    const date=String(x.releaseDate||x.year||'').slice(0,10);
+    if(date>today||(!classic&&(!/^\d{4}-\d\d-\d\d$/.test(date)||date<since||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)))continue;
+    const name=x.title.replace(/\s*\[(English|Hindi|French|Arabic|Dubbed)\]$/i,'').trim().toLowerCase();
+    const identity=name+'|'+date.slice(0,4)+'|'+x.subjectType;
+    const prior=unique.get(identity);
+    if(!prior||prior.title.length>x.title.length)unique.set(identity,x);
+  }
+  return [...unique.values()].sort((a,b)=>String(b.releaseDate||b.year||'').localeCompare(String(a.releaseDate||a.year||''))||a.title.localeCompare(b.title));
+}
+// Provider subject IDs mapped to verified Netflix title IDs. Avoid matching
+// by name alone (e.g. "180" has several unrelated namesakes).
+const netflixAfrica=new Map([
+  ['180600906801639952','81645163'], // Seriously Single Too
+  ['5099538905154603808','81684455'], // 180
+  ['6806496145675111864','81718240'], // Yoh! Bestie
+  ['6362380029225487048','81907059'], // Jagun Jagun 2
+  ['6998664604679571240','82192371'] // The Herd
+]);
+const africanTitle=x=>productionCountries['made-in-africa'].includes(productionCountry(x));
+function featuredAfricanTitle(x){
+  if(netflixAfrica.has(String(x.subjectId)))return true;
+  if(!(Number(x.imdbRatingValue)>=7))return false;
+  // Some provider entries are promotional uploads with a movie rating.
+  return !/investment guide|grand prize|latest (?:20\d\d )?nigerian movie|copyright disclaimer/i.test(x.title+' '+(x.description||''));
+}
+function curatedShelf(titles){
+  const opening=[],rest=[],africa=[];
+  for(const x of titles){
+    if(africanTitle(x)){
+      if(featuredAfricanTitle(x))africa.push(x);
+    }else if(opening.length<9&&x.countryName&&+x.imdbRatingValue>=7&&
+      (Number(x.subjectType)===2||x.duration>=3600))opening.push(x);
+    else rest.push(x);
+  }
+  // Preserve newest-first order within each selection and space out regional picks.
+  const mixed=opening.concat(rest);
+  for(let i=0;i<africa.length;i++)mixed.splice(9+i*10,0,africa[i]);
+  return mixed;
+}
+function browseTitles(key,filter=()=>true){
+  if(key==='new-releases')return curatedShelf(newestTitles(releases2026([...records.values()])).filter(filter));
+  if(key==='movies')return curatedShelf(newestTitles(catalogByType(1)).filter(filter));
+  if(key==='cartoons')return newestTitles(cartoons(),true).filter(filter);
+  if(key==='trending')return newestTitles(trendingMovies()).filter(filter);
+  if(key==='series')return newestTitles(catalogByType(2)).filter(filter);
+  const titles=newestTitles(collectionTitles(key)).filter(filter);
+  if(key==='made-in-africa')return titles.sort((a,b)=>Number(featuredAfricanTitle(b))-Number(featuredAfricanTitle(a)));
+  return titles;
+}
+const requestsByFeed=new Map();
+function updateFeed(key,page){
+  const token=key+'-'+page;
+  const previous=requestsByFeed.get(token);
+  if(previous&&Date.now()-previous.time<900000)return previous.task;
+  const task=fetch('/api/catalog?category='+key+'&page='+page,{signal:AbortSignal.timeout(12000)}).then(async r=>{
+    if(!r.ok)throw Error();
+    const data=await r.json();
+    if(data.unavailable)throw Error("Live catalog unavailable");
+    for(const x of data.items)if(!adultMovie(x)&&(!records.has(id(x))||x.trending))remember(x);
+    return data.end;
+  }).catch(e=>{requestsByFeed.delete(token);throw e});
+  requestsByFeed.set(token,{time:Date.now(),task});
+  return task;
+}
 function collectionPage(key,params=''){
-  const paramsState=new URLSearchParams(params),country=paramsState.get('country')||'',industry=paramsState.get('industry')||'';
+  const q=new URLSearchParams(params),countries=productionCountries[key],rev=epoch;
+  const country=countries?.includes(q.get('country'))?q.get('country'):'',industry=countries?q.get('industry')||'':'';
   const genres=['All','Action','Drama','Thriller','Comedy','Adventure'];
-  const selectedGenre=genres.includes(paramsState.get('genre'))?paramsState.get('genre'):'All';
-  const countries=productionCountries[key],rev=epoch;
-  const films=()=>collectionTitles(key).filter(x=>(!country||productionCountry(x)===country)&&(!industry||industryOf(x)===industry)&&(selectedGenre==='All'||tags(x).some(g=>g.trim().toLowerCase()===selectedGenre.toLowerCase())));
+  const selected=genres.includes(q.get('genre'))?q.get('genre'):'All';
+  const films=()=>browseTitles(key,x=>(!country||productionCountry(x)===country)&&(!industry||industryOf(x)===industry)&&(selected==='All'||tags(x).some(g=>g.trim().toLowerCase()===selected.toLowerCase())));
   const opts=(values,value)=>values.map(v=>'<option '+(v===value?'selected':'')+' value="'+esc(v)+'">'+esc(v)+'</option>').join('');
   function href(c,i,g){const q=new URLSearchParams();if(c)q.set('country',c);if(i)q.set('industry',i);if(g!=='All')q.set('genre',g);return '#'+key+(q.size?'/'+q:'')}
-  const chips=genres.map(g=>'<a class="chip '+(g===selectedGenre?'active':'')+'" '+(g===selectedGenre?'aria-current="true"':'')+' href="'+esc(href(country,industry,g))+'">'+g+'</a>').join('');
-  const industryOptions=()=>opts([...new Set(collectionTitles(key).filter(x=>!country||productionCountry(x)===country).map(industryOf))].sort(),industry);
-  app.innerHTML='<section class="page"><h1>'+ (collectionNames[key]||'Anime')+'</h1><div data-category-feature>'+categoryFeature(key+'|'+params,films())+'</div><div class="filters">'+chips+'</div>'+(countries?'<div class="sport-filters"><label>Country or market<select id="market"><option value="">All countries and markets</option>'+opts(countries,country)+'</select></label><label>Film industry<select id="industry"><option value="">All industries</option>'+industryOptions()+'</select></label></div>':'')+'<div id="market-grid"></div><button class="btn collection-more">LOAD MORE</button><p class="hint" role="status"></p></section>';
+  const filters=['cartoons','new-releases'].includes(key)?'':'<div class="filters">'+genres.map(g=>'<a class="chip '+(g===selected?'active':'')+'" '+(g===selected?'aria-current="true"':'')+' href="'+esc(href(country,industry,g))+'">'+g+'</a>').join('')+'</div>';
+  app.innerHTML='<section class="page"><h1>'+browseNames[key]+'</h1><div data-category-feature></div>'+filters+(countries?'<div class="sport-filters"><label>Country or market<select id="market"><option value="">All countries and markets</option>'+opts(countries,country)+'</select></label><label>Film industry<select id="industry"></select></label></div>':'')+'<div id="market-grid"></div><button class="btn collection-more">LOAD MORE</button><p class="hint" role="status"></p></section>';
   if(countries){
-    app.querySelector('#market').onchange=e=>location.hash=href(e.target.value,'',selectedGenre);
-    app.querySelector('#industry').onchange=e=>location.hash=href(country,e.target.value,selectedGenre);
+    app.querySelector('#market').onchange=e=>location.hash=href(e.target.value,'',selected);
+    app.querySelector('#industry').onchange=e=>location.hash=href(country,e.target.value,selected);
   }
   const button=app.querySelector('.collection-more'),status=button.nextElementSibling;
-  const shown=new Map(),marketGrid=app.querySelector('#market-grid');
-  const markets=country?[country]:countries?[...new Set([...collectionTitles(key).map(productionCountry),...countries])]:[key==='anime'?'Japan':'South Korea'];
-  const feeds=markets.flatMap(region=>(key==='anime'?[1,2]:[key==='k-dramas'?2:1]).map(subjectType=>({region,subjectType,page:1,seen:new Set()})));
-  function append(max){
-    const batch=films().filter(x=>!shown.has(id(x))).slice(0,max);
-    batch.forEach(x=>shown.set(id(x),x));
-    const gridEl=marketGrid.querySelector('.grid');
-    if(gridEl)gridEl.insertAdjacentHTML('beforeend',batch.map(card).join(''));
-    else marketGrid.innerHTML=grid([...shown.values()],'No matching titles loaded yet.');
-    return batch.length;
-  }
-  append(20);
-  async function more(){
-    button.disabled=true;status.textContent='Finding more titles…';
-    let count=append(10),failed=false;
-    for(let round=0;round<4&&feeds.length&&count<10&&!failed;round++){
-      const group=feeds.splice(0,3);
-      await Promise.all(group.map(async feed=>{
-        try{
-          const result=await request('filter',{region:feed.region,subjectType:feed.subjectType,page:feed.page,perPage:50});
-          if(epoch!==rev)return;
-          const list=arr(result,['subjectList','items','results']),signature=list.map(id).join('|');
-          if(!list.length||feed.seen.has(signature))return;
-          feed.seen.add(signature);feed.page++;feeds.push(feed);
-          list.filter(x=>x.subjectId&&x.title&&!adultMovie(x)).forEach(remember);
-        }catch{failed=true;feeds.push(feed)}
-      }));
-      if(epoch!==rev)return;
-      count+=append(10-count);
-      const slot=app.querySelector('[data-category-feature]');
-      if(!slot.firstElementChild)slot.innerHTML=categoryFeature(key+'|'+params,films());
+  const feeds=(key==='new-releases'?['movies','series']:[key]).map(category=>({category,page:1}));
+  let limit=40,shown=0;
+  function render(){
+    const titles=films(),batch=titles.slice(0,limit);
+    shown=batch.length;
+    app.querySelector('[data-category-feature]').innerHTML=categoryFeature(key+'|'+params,batch.slice(0,1));
+    app.querySelector('#market-grid').innerHTML=grid(batch,'No matching titles found.');
+    if(countries){
+      const industries=browseTitles(key).filter(x=>!country||productionCountry(x)===country).map(industryOf);
+      app.querySelector('#industry').innerHTML='<option value="">All industries</option>'+opts([...new Set(industries)].sort(),industry);
     }
-    if(countries)app.querySelector('#industry').innerHTML='<option value="">All industries</option>'+industryOptions();
-    button.disabled=false;button.hidden=!feeds.length&&!films().some(x=>!shown.has(id(x)));
-    status.textContent=button.hidden?'All available matches shown.':failed?'Some catalog pages could not be reached. Try again.':count?'':'No matches on these pages. Load more to keep browsing.';
+    button.hidden=shown===titles.length&&!feeds.length;
   }
-  button.onclick=more;
-  if(!shown.size)more();
+  // Refresh in the background without blocking taps on the local catalog.
+  let pending,unavailable=false;
+  function checkFeed(){
+    if(pending)return pending;
+    const feed=feeds[0];
+    pending=updateFeed(feed.category,feed.page).then(end=>{
+      feeds.shift();
+      if(!end)feeds.push({...feed,page:feed.page+1});
+    }).catch(()=>{
+      unavailable=true;
+      feeds.shift();
+    }).finally(()=>{pending=null});
+    return pending;
+  }
+  async function fill(initial){
+    if(button.disabled)return;
+    if(!initial)limit=Math.max(limit,shown+10);
+    render();
+    status.textContent='';
+    if(shown<limit&&feeds.length){
+      button.disabled=true;
+      status.textContent='Checking for more titles…';
+      for(let i=0;i<3&&feeds.length&&shown<limit;i++){
+        await checkFeed();
+        if(epoch!==rev)return;
+        render();
+      }
+      button.disabled=false;
+    }
+    if(!dataSaver()&&feeds.length&&(initial||shown+10>=films().length)){
+      await checkFeed();
+      if(epoch!==rev||button.disabled)return;
+      if(window.scrollY<100||shown>=films().length)render();
+    }
+    status.textContent=button.hidden?(unavailable?'All saved catalog titles shown. Live updates are temporarily unavailable.':'All available matches shown.'):shown<limit?'More catalog pages available.':'';
+  }
+  button.onclick=()=>fill(false);
+  fill(true);
 }
 async function resolveCollectionMovie(x){
   if(x.subjectId)return;
@@ -645,59 +727,6 @@ function catalogByType(type){
   return items.filter(x=>!date(x)||date(x)<=today).sort((a,b)=>date(b).localeCompare(date(a)));
 
 }
-let moviePage=1, moreMovies=true, movieRequest=null, movieError=false;
-const movieSelections=new Map(), movieSignatures=new Set();
-function browseSelection(){
-  if(!movieSelections.has(genre))movieSelections.set(genre,catalogByType(1).filter(match).slice(0,30).map(id));
-  return movieSelections.get(genre);
-}
-function movieControls(){
-  const remaining=remainingMovies().length;
-  if(!remaining && !moreMovies)return '<p class="hint">All available movies shown.</p>';
-  return '<button class="btn" id="more-movies">'+('LOAD MORE')+'</button>';
-}
-function remainingMovies(){
-  const shown=new Set(browseSelection());
-  return catalogByType(1).filter(x=>match(x)&&!shown.has(id(x)));
-}
-function prefetchMovies(){
-  if(movieRequest)return movieRequest;
-  movieRequest=(async()=>{
-    movieError=false;
-    try{
-      while(moreMovies && remainingMovies().length<20){
-        const result=await request('filter',{subjectType:1,page:moviePage,perPage:50});
-        const items=arr(result,['subjectList','items','results']);
-        const signature=items.map(id).join(',');
-        if(!items.length||movieSignatures.has(signature)){moreMovies=false;break}
-        movieSignatures.add(signature);moviePage++;
-        items.filter(x=>x.subjectId&&x.title&&Number(x.subjectType)===1).forEach(remember);
-        if(remainingMovies().length>=10)break;
-      }
-    }catch{movieError=true}
-  })().finally(()=>{movieRequest=null});
-  return movieRequest;
-}
-async function showMoreMovies(button){
-  const filter=genre;
-  button.disabled=true;
-  button.textContent='Loading movies…';
-  while(remainingMovies().length<10 && moreMovies){
-    await prefetchMovies();
-    if(!button.isConnected || filter!==genre)return;
-    if(movieError)break;
-  }
-  const batch=remainingMovies().slice(0,10);
-  if(batch.length===10 || !moreMovies){
-    browseSelection().push(...batch.map(id));
-    const gridEl=document.querySelector('.movie-grid .grid');
-    if(gridEl)gridEl.insertAdjacentHTML('beforeend',batch.map(card).join(''));
-    else document.querySelector('.movie-grid').innerHTML=grid(batch);
-  }
-  button.parentElement.innerHTML=(movieError && batch.length<10?'<p class="hint">Could not load a full batch. Try again.</p>':'')+movieControls();
-  if(!movieError && remainingMovies().length<20)prefetchMovies();
-}
-document.addEventListener('click',event=>{const button=event.target.closest('#more-movies');if(button)showMoreMovies(button)});
 function animeTitles(){
   return [...catalogByType(1),...catalogByType(2)].filter(x=>{
     if(adultMovie(x))return false;
@@ -711,7 +740,7 @@ function cartoons(){
 function trendingMovies(){
   const byCountry=new Map();
   const seen=new Set();
-  for(const movie of [...home,...cached.africa,...cached.asia]){
+  for(const movie of [...home,...cached.africa,...cached.asia,...[...records.values()].filter(x=>x.trending)]){
     if(adultMovie(movie) || Number(movie.subjectType)!==1 || !(Number(movie.imdbRatingValue)>=6.5) || seen.has(id(movie)))continue;
     seen.add(id(movie));
     const country=movie.countryName||'Unknown';
@@ -867,17 +896,10 @@ function releases2026(items, today=new Date().toISOString().slice(0,10)){
       /^2026-\d{2}-\d{2}$/.test(date) && date<=today;
   }).sort((a,b)=>String(b.releaseDate).localeCompare(String(a.releaseDate)));
 }
-function newReleasesPage(){
-  if(kidsMode()){kidsHome();return}
-  const titles=releases2026([...records.values()]);
-  app.innerHTML='<section class="page"><h1>New Releases · 2026</h1>'+
-    categoryFeature('new-releases',titles.slice(0,10))+
-    grid(titles,'No 2026 releases are available yet.')+'</section>';
-}
 function homeSpotlight(){
   const previous=featured[feature];
   const pinned=home.find(x=>x.title==='Zootopia 2')||cached.home.find(x=>x.title==='Zootopia 2');
-  const premieres=releases2026([...records.values()]).filter(x=>Number(x.subjectType)===1&&pic(x));
+  const premieres=browseTitles('new-releases',x=>Number(x.subjectType)===1&&pic(x));
   const titles=new Map();
   for(const movie of [pinned,...premieres]){
     if(movie&&!titles.has(titleIdentity(movie)))titles.set(titleIdentity(movie),movie);
@@ -896,7 +918,7 @@ function kidsCatalog(){
   for(const group of Object.values(cached)){
     for(const x of group)if(allowed.has(id(x)))titles.set(id(x),records.get(id(x))||x);
   }
-  return [...titles.values()];
+  return newestTitles([...titles.values()],true);
 }
 function kidsHome(){
   const titles=kidsCatalog();
@@ -947,13 +969,10 @@ function kidsRoute(page,arg,tab,rev){
 function landing(){
   if(kidsMode()){kidsHome();return}
   app.innerHTML='<div class="home-light" aria-hidden="true"><img class="home-ambient" alt=""></div>'+phoneCategories+homeSpotlight()+'<div class="body discover-shelves">'+
-    shelf('New Releases',releases2026([...records.values()]).slice(0,18),'new-releases')+
-    shelf('Trending now',trendingMovies().filter(match).slice(0,18),'trending',true)+
+    shelf('New Releases',browseTitles('new-releases').slice(0,40),'new-releases')+
+    shelf('Trending now',browseTitles('trending').filter(match).slice(0,40),'trending',true)+
     resumeRail()+picksRail()+rankedRail()+
-    shelf('Movies',catalogByType(1).slice(0,50),'movies')+
-    shelf('TV series',catalogByType(2).slice(0,12),'series')+
-    shelf('Cartoons',cartoons(),'cartoons')+
-    collectionShelf('made-in-africa')+collectionShelf('made-in-asia')+collectionShelf('k-dramas')+shelf('Anime',animeTitles(),'anime')+footer+'</div>';
+    ['movies','series','cartoons','made-in-africa','made-in-asia','k-dramas','anime'].map(k=>shelf(browseNames[k],browseTitles(k).slice(0,40),k)).join('')+footer+'</div>';
   tintHomeArtwork();
   scheduleSpotlight();
 }
@@ -1974,7 +1993,7 @@ nav.addEventListener('click',event=>{
     if(item.hash==='#search')app.querySelector('input[type=search]')?.focus({preventScroll:true});
   }
 });
-function route(){dismissPreview();leaveFixtures();clearTimeout(spotlightTimer);let [page='home',arg,tab='overview']=location.hash.slice(1).split('/');page=page||'home';if(!['new-releases','movies','series','trending','anime','cartoons',...Object.keys(collectionNames)].includes(page))currentFeatureField='';let rev=++epoch;const kids=kidsMode();syncMainNav(page,kids);if(kids){kidsRoute(page,arg,tab,rev);return}if(page==='email-signin')openEmailSignIn(arg);else if(page==='home')landing();else if(page==='new-releases')newReleasesPage();else if(page==='anime')collectionPage(page,arg);else if(page==='cartoons')app.innerHTML='<section class="page"><h1>Cartoons</h1>'+categoryFeature(page,cartoons())+grid(cartoons())+'</section>';else if(page==='sports')fixturesPage(app,arg);else if(Object.hasOwn(collectionNames,page))collectionPage(page,arg);else if(['africa','asia','nollywood','bollywood'].includes(page))location.replace(({africa:'#made-in-africa',asia:'#made-in-asia',nollywood:'#made-in-africa/country=Nigeria',bollywood:'#made-in-asia/country=India&industry=Bollywood+%C2%B7+Hindi+cinema'})[page]);else if(page==='search'){runSearch();searchPage()}else if(page==='title'&&records.has(arg)){let x=records.get(arg);detail(x,tab,rev)}else if(['profile','watchlist','watched','downloads','manage','notifications','settings'].includes(page)){accountPage(page)}else if(page==='movies'){app.innerHTML='<section class="page" id="movie-browse"><h1>Movies</h1>'+categoryFeature(page+'|'+genre,catalogByType(1).filter(match).slice(0,10))+chips()+'<div class="movie-grid">'+grid(browseSelection().map(key=>records.get(key)))+'</div><div class="movie-controls">'+movieControls()+'</div></section>'}else if(['series','trending'].includes(page)){app.innerHTML='<div class="page"><h1>'+({movies:'Movies',series:'TV series',trending:'Trending now'})[page]+'</h1>'+categoryFeature(page+'|'+genre,(page==='trending'?trendingMovies():catalogByType(2)).filter(match))+chips()+grid((page==='trending'?trendingMovies():catalogByType(page==='movies'?1:2)).filter(match))+'</div>'}else app.innerHTML='<div class="page"><h1>Title unavailable</h1><a href="#search">Search the catalog</a></div>'}
+function route(){dismissPreview();leaveFixtures();clearTimeout(spotlightTimer);let [page='home',arg,tab='overview']=location.hash.slice(1).split('/');page=page||'home';if(!['new-releases','movies','series','trending','anime','cartoons',...Object.keys(collectionNames)].includes(page))currentFeatureField='';let rev=++epoch;const kids=kidsMode();syncMainNav(page,kids);if(kids){kidsRoute(page,arg,tab,rev);return}if(page==='email-signin')openEmailSignIn(arg);else if(page==='home')landing();else if(Object.hasOwn(browseNames,page))collectionPage(page,arg);else if(page==='sports')fixturesPage(app,arg);else if(['africa','asia','nollywood','bollywood'].includes(page))location.replace(({africa:'#made-in-africa',asia:'#made-in-asia',nollywood:'#made-in-africa/country=Nigeria',bollywood:'#made-in-asia/country=India&industry=Bollywood+%C2%B7+Hindi+cinema'})[page]);else if(page==='search'){runSearch();searchPage()}else if(page==='title'&&records.has(arg)){let x=records.get(arg);detail(x,tab,rev)}else if(['profile','watchlist','watched','downloads','manage','notifications','settings'].includes(page)){accountPage(page)}else app.innerHTML='<div class="page"><h1>Title unavailable</h1><a href="#search">Search the catalog</a></div>'}
 app.onclick=async e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.follow){
   const x=records.get(b.dataset.follow);if(!x||!viewer)return;
   const current=viewer,enabled=b.getAttribute('aria-pressed')!=='true';b.disabled=true;
@@ -2019,28 +2038,10 @@ window.onhashchange=()=>{if(!kidsMode()&&switchMatchTab(location.hash))return;ge
 let refreshStarted=0;
 async function refreshMovies(){
   if(kidsMode()||dataSaver()||document.hidden||Date.now()-refreshStarted<300000)return;
+  if(location.hash&&location.hash!=='#home')return;
   refreshStarted=Date.now();
-  const currentYear=String(new Date().getFullYear());
-  const feeds=await Promise.allSettled([
-    request('trending',{page:1,perPage:40}),
-    request('filter',{subjectType:1,page:1,perPage:50}),
-    request('filter',{subjectType:1,page:2,perPage:50}),
-    request('filter',{subjectType:2,page:1,perPage:50}),
-    request('search',{keyword:currentYear,page:1,perPage:50})
-  ]);
-  let changed=false;
-  for(const [index,feed] of feeds.entries()){
-    if(feed.status!=='fulfilled')continue;
-    const items=arr(feed.value,['subjectList','items','results']).filter(x=>x.subjectId&&x.title&&!adultMovie(x));
-    items.forEach(remember);
-    if(index===0&&items.length)home=[...new Map([...items,...home].map(x=>[id(x),records.get(id(x))||x])).values()];
-    if(items.length)changed=true;
-  }
-  if(!changed)return;
-  for(const [filter,ids] of movieSelections){
-    movieSelections.set(filter,catalogByType(1).filter(x=>filter==='All'||tags(x).some(t=>t.trim().toLowerCase()===filter.toLowerCase())).slice(0,ids.length).map(id));
-  }
-  if(!location.hash||['#home','#movies','#series','#trending','#new-releases'].includes(location.hash))route();
+  const feeds=await Promise.allSettled(['made-in-africa','movies','series','trending'].map(key=>updateFeed(key,1)));
+  if(!kidsMode()&&(!location.hash||location.hash==='#home')&&feeds.some(x=>x.status==='fulfilled')&&window.scrollY<100)landing();
 }
 refreshMovies();
 setInterval(refreshMovies,300000);
@@ -2052,5 +2053,5 @@ if(!kidsMode()&&!dataSaver())fetch('/api/discover?offset='+new Date().getTimezon
   if(!Array.isArray(data.shows))return;
   discovery=data;data.shows.forEach(remember);(data.historical||[]).forEach(remember);
   if(!location.hash||location.hash==='#home')landing();
-  else if(location.hash==='#new-releases')newReleasesPage();
+
 }).catch(()=>{});
