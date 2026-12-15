@@ -2,8 +2,9 @@ function matchPeople(data,teams){
   const list=value=>Array.isArray(value)?value:value?[value]:[];
   const text=value=>typeof value==='string'?value:value?.displayName||value?.name||value?.text||'';
   function person(entry){
-    const p=entry.athlete||entry.coach||entry.official||entry;
-    const name=text(p)||p.fullName||[p.firstName,p.lastName].filter(Boolean).join(' ');
+    const p=entry.athlete||entry.player||entry.coach||entry.official||entry;
+    if(typeof p==='string')return {name:p};
+    const name=text(p)||p.fullName||p.playerName||[p.firstName,p.lastName].filter(Boolean).join(' ');
     return {name,country:text(p.nationality)||text(p.country)||p.flag?.alt||'',role:text(entry.position)||text(entry.role)||text(entry.type)};
   }
   const contest=data.header?.competitions?.[0]||data;
@@ -107,7 +108,7 @@ function matchReport(data){
   const highlight=clips.find(v=>v!==replay&&/highlights|recap/i.test(v.title))||clips.find(v=>v!==replay);
   return {event,squads,stats,plays,commentary,table,meetings,people,highlight,replay,attendance:data.gameInfo?.attendance,officials:people.officials.map(o=>o.name),venue:data.gameInfo?.venue?.fullName||event.venue};
 }
-async function fixturesApi(url){
+async function fixturesApi(url,env){
   const league=url.searchParams.get('league'),day=url.searchParams.get('date'),id=url.searchParams.get('id');
   if(!Object.hasOwn(leagueMap,league)||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day))||(id!==null&&!/^\d{1,16}$/.test(id)))return new Response(null,{status:400});
   const base='https://site.api.espn.com/apis/site/v2/sports/'+leagueMap[league][3]+'/'+league+'/';
@@ -135,6 +136,12 @@ async function fixturesApi(url){
     }
     if(id){
       const report=matchReport(await load(upstream));
+      if(String(report.event.id)!==id)throw Error();
+      if(url.searchParams.get('clips')==='1'){
+        const clips=await hlVideos(env,league,report.event).catch(()=>[]);
+        return Response.json({clips},{headers:{'Cache-Control':'public, max-age=300'}});
+      }
+      if(url.searchParams.get('lineups')==='1')await additionalPeople(report,env,league).catch(()=>{});
       if(url.searchParams.get('lineups')==='1')await supplementLineups(report,base,load,leagueMap[league][3]);
       return Response.json(report,{headers:{'Cache-Control':'public, max-age=60'}});
     }
@@ -159,4 +166,100 @@ async function fixturesApi(url){
     if(!id && day>=sportsSnapshot.from && day<=sportsSnapshot.to && sportsSnapshot.coverage?.[league]?.includes(shift(0)))return Response.json({events:sportsSnapshot.scores[league],saved:true});
     return Response.json({error:'League data temporarily unavailable'},{status:503});
   }
+}
+// Provider IDs are independent of ESPN. Only use a unique pair at the same kickoff.
+const hlPending=new Map();
+async function hlGet(env,path,ttl){
+  const db=env.DB;
+  if(!env.HIGHLIGHTLY_API_KEY||!db)return null;
+  if(hlPending.has(path))return hlPending.get(path);
+  const pending=(async()=>{
+    const now=Date.now();
+    await db.prepare('CREATE TABLE IF NOT EXISTS sports_cache (k TEXT PRIMARY KEY, value TEXT, expires INTEGER)').run();
+    const cached=await db.prepare('SELECT value FROM sports_cache WHERE k=? AND expires>?').bind(path,now).first();
+    if(cached)return JSON.parse(cached.value);
+    const day=new Date(now).toISOString().slice(0,10);
+    const slot=await db.prepare("INSERT INTO sports_cache(k,value,expires) VALUES (?,1,?) ON CONFLICT(k) DO UPDATE SET value=CAST(value AS INTEGER)+1 WHERE CAST(value AS INTEGER)<80 RETURNING value").bind('budget:'+day,now+172800000).first();
+    if(!slot)return null;
+    const res=await fetch('https://sports.highlightly.net/'+path,{headers:{'x-rapidapi-key':env.HIGHLIGHTLY_API_KEY},redirect:'error',signal:AbortSignal.timeout(6500)});
+    if(!res.ok)return null;
+    const raw=await res.json(),data=raw.data??raw;
+    const rows=Array.isArray(data)?data:[data];
+    const result=path.includes('/matches?')?rows.map(({id,date,homeTeam,awayTeam})=>({id,date,homeTeam,awayTeam})):
+      path.includes('/highlights?')?rows.map(({type,embedUrl,title,match,category})=>({type,embedUrl,title,matchId:match?.id,category})):
+      rows.map(({id,referee,officials,coaches,injuries,suspensions,homeTeam,awayTeam})=>({id,referee,officials,coaches,injuries,suspensions,homeTeam,awayTeam}));
+    await db.prepare('DELETE FROM sports_cache WHERE expires<=?').bind(now).run();
+    await db.prepare('INSERT OR REPLACE INTO sports_cache(k,value,expires) VALUES (?,?,?)').bind(path,JSON.stringify(result),now+(rows.length?ttl:900)*1000).run();
+    return result;
+  })().catch(()=>null).finally(()=>hlPending.delete(path));
+  hlPending.set(path,pending);
+  return pending;
+}
+function hlName(value){
+  const clean=String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+    .replace(/\b(tsg|fc|cf|afc|1899|ac|sc|sv|vfb|fsv)\b/g,'').replace(/[^a-z0-9]/g,'');
+  return ({bayernmunchen:'bayernmunich',manutd:'manchesterunited',manchesterutd:'manchesterunited',psg:'parissaintgermain',intermilan:'inter',athleticclub:'athleticbilbao',brightonhovealbion:'brighton',tottenhamhotspur:'tottenham',newcastleunited:'newcastle',wolverhamptonwanderers:'wolves'})[clean]||clean;
+}
+async function hlFixture(env,league,event,clips){
+  const sport=leagueMap[league][3];
+  let prefix={soccer:'football',basketball:'nba',football:'american-football',baseball:'baseball',hockey:'nhl'}[sport];
+  if(league==='wnba'||(clips&&sport==='basketball'&&league!=='nba'))prefix='basketball';
+  if(!prefix||!event.date)return null;
+  const date=new Date(event.date).toISOString().slice(0,10);
+  const filter=sport==='soccer'?'&leagueName='+encodeURIComponent(leagueMap[league][1]):'';
+  const matches=await hlGet(env,prefix+'/matches?date='+date+filter,21600);
+  const ordered=['home','away'].map((side,i)=>event.teams.find(t=>t.homeAway===side)||event.teams[i]);
+  const rows=matches?.filter(m=>/^\d+$/.test(m.id)&&Math.abs(Date.parse(m.date)-Date.parse(event.date))<3*3600000&&
+    [m.homeTeam,m.awayTeam].every((t,i)=>t&&[t.name,t.displayName].some(n=>n&&hlName(n)===hlName(ordered[i].name))));
+  return rows?.length===1?{prefix,id:rows[0].id,ordered}:null;
+}
+async function hlVideos(env,league,event){
+  const match=await hlFixture(env,league,event,true);
+  if(!match)return [];
+  const videos=await hlGet(env,match.prefix+'/highlights?matchId='+match.id,7200);
+  return (videos||[]).filter(v=>v.type==='VERIFIED'&&String(v.matchId)===String(match.id))
+    .sort((a,b)=>Number(b.category==='match-highlights')-Number(a.category==='match-highlights'))
+    .flatMap(v=>{
+      const id=/^https:\/\/(?:www\.)?youtube(?:-nocookie)?\.com\/embed\/([a-zA-Z0-9_-]{11})(?:[?#]|$)/.exec(v.embedUrl)?.[1];
+      return id?[{id,title:v.title||'Match highlights'}]:[];
+    }).slice(0,5);
+}
+function mergePeople(report,extra){
+  if(!report.people.officials.length)report.people.officials=extra.officials;
+  report.people.sides.forEach((side,i)=>{
+    for(const key of ['coaches','absences']){
+      for(const p of extra.sides[i][key])if(!side[key].some(q=>q.name===p.name))side[key].push(p);
+    }
+  });
+  report.officials=report.people.officials.map(p=>p.name);
+}
+// Editorial records are keyed by competition and fixture, never by current team alone.
+// https://www.bundesliga.com/de/bundesliga/news/voraussichtliche-aufstellungen-13-spieltag-ausfalle-verletzungen-sperren-40358
+// https://app.fcbayern.com/en/news/matchpreviews/2026/12/preview-hoffenheim-bayern-bundesliga-matchday-13
+const matchNotes={'ger.1/401884707':{
+  officials:[{name:'Felix Zwayer',country:'Germany'}],
+  rosters:[
+    {team:{id:'7911'},coach:'Christian Ilzer',injuries:[['Bernardo','Muscle injury'],['De Cat','Meniscus surgery'],['Gendrey','Fibula fracture'],['Hajdari','Meniscus surgery']],suspensions:['Kabak']},
+    {team:{id:'132'},coach:'Vincent Kompany',injuries:[['Konrad Laimer','Ankle injury'],['Harry Kane','Ankle injury'],['Ismael Saibari','Ankle injury'],['Manuel Neuer','Foot injury'],['Jamal Musiala','Hamstring injury']],suspensions:['Joshua Kimmich']}
+  ]
+}};
+async function additionalPeople(report,env,league){
+  const teams=report.event.teams;
+  const notes=matchNotes[league+'/'+report.event.id];
+  if(notes){
+    mergePeople(report,matchPeople({officials:notes.officials,rosters:notes.rosters.map(r=>({...r,injuries:r.injuries.map(([name,reason])=>({athlete:{name},reason})),suspensions:r.suspensions.map(name=>({athlete:{name}}))}))},teams));
+    report.teamNews=true;
+  }
+  if(report.people.officials.length&&report.people.sides.every(s=>s.coaches.length&&s.absences.length))return;
+  const match=await hlFixture(env,league,report.event,false);
+  if(!match)return;
+  const info=(await hlGet(env,match.prefix+'/matches/'+match.id,report.event.state==='post'?86400:1800))?.[0];
+  if(!info||String(info.id)!==String(match.id))return;
+  const officials=info.referee?[info.referee]:info.officials;
+  const rosters=['homeTeam','awayTeam'].map((key,i)=>{
+    const t=info[key]||{},team=match.ordered[i];
+    const pick=field=>t[field]??info[field]?.[key]??info[field]?.[i?'away':'home']??(Array.isArray(info[field])?info[field].filter(r=>t.id!=null&&String(r.team?.id??r.teamId)===String(t.id)):[]);
+    return {team,coaches:t.coach||t.manager||pick('coaches'),injuries:pick('injuries'),suspensions:pick('suspensions')};
+  });
+  mergePeople(report,matchPeople({officials,rosters},teams));
 }
