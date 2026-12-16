@@ -11,6 +11,12 @@ for (const size of [192,512]) {
 for (const file of fs.readdirSync(client+'avatars')) {
   pages['/avatars/'+file]={type:'image/webp',base64:fs.readFileSync(client+'avatars/'+file).toString('base64')};
 }
+for(const dir of ['art','fonts']){
+  for(const file of fs.readdirSync(client+dir)){
+    const type={jpg:'image/jpeg',woff2:'font/woff2',txt:'text/plain',webp:'image/webp',avif:'image/avif'}[file.split('.').pop()];
+    pages['/'+dir+'/'+file]={type,base64:fs.readFileSync(client+dir+'/'+file).toString('base64')};
+  }
+}
 const leagueMap=fs.readFileSync('sports/leagues.json','utf8');
 const sportsSnapshot=fs.readFileSync('sports/snapshot.json','utf8');
 const archivedReport=fs.readFileSync('sports/archive.json','utf8');
@@ -20,7 +26,7 @@ const images={};
 for(const list of Object.values(JSON.parse(pages['/catalog.json'].body))){
   for(const title of list){
     if(title.poster && title.cover?.url)images['/'+title.poster]=title.cover.url;
-    const backdrop=title.stills?.url || title.trailer?.cover?.url;
+    const backdrop=title.cover?.url;
     if(title.back && backdrop)images['/'+title.back]=backdrop;
   }
 }

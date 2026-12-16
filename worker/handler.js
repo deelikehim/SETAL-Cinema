@@ -140,8 +140,12 @@ let captionCatalog;
 // Temporary health state is local to this worker. Never log signed request URLs.
 const cineHealth=new Map();
 function cineKeys(env){
-  return [...new Set([env.CINEBASE_API_KEY,env.CINEBASE_API_KEY_2,env.CINEBASE_API_KEY_3]
-    .map(k=>k?.trim()).filter(Boolean))];
+  const names=[...new Set([...Object.getOwnPropertyNames(env),...Array.from({length:10},(_,i)=>'CINEBASE_API_KEY_'+(i+1))])]
+    .filter(name=>/^CINEBASE_API_KEY_[1-9]\d*$/.test(name))
+    .sort((a,b)=>Number(a.slice(17))-Number(b.slice(17)));
+  names.unshift('CINEBASE_API_KEY');
+  return [...new Set(names.map(name=>env[name]).filter(v=>typeof v==='string')
+    .map(v=>v.trim()).filter(Boolean))];
 }
 async function cineFetch(env,target,session,init,timeout){
   const keys=cineKeys(env);
@@ -695,9 +699,93 @@ async function viewerLibrary(request,env){
   }catch{return reply({error:'Library temporarily unavailable.'},503)}
 }
 
+// Resolve only catalog IDs. Keep credentials and search responses on the server.
+function parseCredits(html,id){
+  const payload=html.match(/id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  if(!payload)return {};
+  const data=JSON.parse(payload[1]);
+  const info=data.find(row=>row?.subject&&String(data[data[row.subject]?.subjectId])===String(id));
+  if(!info)return {};
+  const subject=data[info.subject],season=data[subject.updateInfo];
+  const actors=(data[info.stars]||[]).map(i=>data[i]).filter(p=>data[p?.staffType]===1)
+    .map(p=>data[p.name]).filter(n=>typeof n==='string'&&n.length<100);
+  const out={cast:[...new Set(actors)].slice(0,3)};
+  if(Number(data[season?.maxSe])>0)out.seasons=Number(data[season.maxSe]);
+  if(out.seasons===1&&Number(data[season?.maxEp])>0)out.episodes=Number(data[season.maxEp]);
+  if(Number(data[subject.duration])>0)out.duration=Number(data[subject.duration]);
+  return out;
+}
+export async function providerCredits(x){
+  if(!/^[-\w]{1,300}$/.test(x.detailPath||''))return {};
+  const r=await fetch('https://moviebox.ph/movies/'+x.detailPath,{signal:AbortSignal.timeout(5500)});
+  if(!r.ok)throw Error('Credits unavailable');
+  return parseCredits(await r.text(),x.subjectId);
+}
+
+let artIndex;
+const artRequests=new Map();
+async function artworkFor(url,env){
+  const token=env.TMDB_READ_TOKEN?.trim();
+
+  const id=url.searchParams.get('id');
+  artIndex??=new Map(Object.values(JSON.parse(pages['/catalog.json'].body)).flat().map(x=>[String(x.subjectId),x]));
+  let x=artIndex.get(id);
+  if(!x&&/^\d{1,23}$/.test(id)){
+    const row=await env.DB.prepare('SELECT items FROM sc_refresh WHERE id=1').first().catch(()=>null);
+    if(row)x=JSON.parse(row.items).find(t=>String(t.subjectId)===id);
+  }
+  if(!x||!/^\d{4}-/.test(x.releaseDate))return Response.json({});
+  if(!token&&x.cast?.length)return Response.json({cast:x.cast,episodes:x.episodes,seasons:x.seasons,duration:x.duration});
+  const key=(token?'tmdb2-':'cast-')+id+'-'+x.releaseDate;
+  if(!artRequests.has(key))artRequests.set(key,resolveArtwork(x,key,token,env.DB).finally(()=>artRequests.delete(key)));
+  try{
+    const result=await artRequests.get(key);
+    return Response.json(result,{headers:{'Cache-Control':'public,max-age=3600'}});
+  }catch{return Response.json({},{status:503})}
+}
+async function resolveArtwork(x,key,token,db){
+  await db.prepare('CREATE TABLE IF NOT EXISTS sc_art (id TEXT PRIMARY KEY, expires INTEGER, payload TEXT)').run();
+  const cached=await db.prepare('SELECT expires,payload FROM sc_art WHERE id=?').bind(key).first();
+  if(cached?.expires>Date.now())return JSON.parse(cached.payload);
+  const get=async path=>{
+    const res=await fetch('https://api.themoviedb.org/3/'+path,{headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(4500)});
+    if(!res.ok)throw Error('Artwork service unavailable');
+    return res.json();
+  };
+  try{
+    const type=Number(x.subjectType)===2?'tv':'movie',year=x.releaseDate.slice(0,4);
+    const title=x.title.replace(/\s*\[[^\]]+\]$/,'').trim();
+    const norm=t=>String(t||'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+    const q=new URLSearchParams({query:title,include_adult:'false',[type==='tv'?'first_air_date_year':'year']:year});
+    const credits=providerCredits(x).catch(()=>({}));
+    const matches=token?(await get('search/'+type+'?'+q).catch(()=>({results:[]}))).results.filter(t=>!t.adult&&
+      (t.release_date||t.first_air_date||'').startsWith(year)&&
+      [t.name,t.title,t.original_name,t.original_title].some(n=>norm(n)&&norm(n)===norm(title))):[];
+    const out=await credits;
+    if(matches.length===1){
+      const details=await get(type+'/'+matches[0].id+'?append_to_response=images,credits&include_image_language=en,null').catch(()=>({}));
+      const data=details.images||{backdrops:[],logos:[]};
+      if(!out.cast?.length&&details.credits?.cast)out.cast=details.credits.cast.slice(0,3).map(p=>p.name);
+      if(type==='movie'&&details.runtime)out.duration=details.runtime*60;
+      if(details.number_of_seasons)out.seasons=details.number_of_seasons;
+      const valid=t=>/^\/[a-zA-Z0-9_-]+\.(png|jpg|webp)$/.test(t.file_path);
+      const bg=data.backdrops.filter(t=>valid(t)&&!t.iso_639_1&&t.width>=1280&&t.height>=720&&t.width>t.height)
+        .sort((a,b)=>Math.min(3840,b.width)-Math.min(3840,a.width)||b.vote_average-a.vote_average)[0];
+      const logo=data.logos.filter(t=>valid(t)&&t.iso_639_1==='en'&&t.width>=300&&t.file_path.endsWith('.png'))
+        .sort((a,b)=>b.vote_average-a.vote_average)[0];
+      if(bg)Object.assign(out,{path:bg.file_path,width:bg.width,height:bg.height});
+      if(logo)out.logo='https://image.tmdb.org/t/p/w500'+logo.file_path;
+    }
+    if(!Object.keys(out).length)return cached?JSON.parse(cached.payload):{};
+    await db.prepare('INSERT OR REPLACE INTO sc_art VALUES(?,?,?)').bind(key,Date.now()+432000000,JSON.stringify(out)).run();
+    return out;
+  }catch(e){if(cached)return JSON.parse(cached.payload);throw e}
+}
+
 export default {
   async fetch(request,env){
     const url=new URL(request.url);
+    if(url.pathname==='/api/artwork')return artworkFor(url,env);
     if(url.pathname==='/api/presence'){
       if(request.method!=='POST'||request.headers.get('Origin')!==url.origin)return authJson({},403);
       const tab=request.headers.get('X-SCinema-Visit')||'';
@@ -813,6 +901,7 @@ export default {
     }
     if(url.pathname==='/img/account-cinema.webp')return new Response(Uint8Array.from(atob(accountArtwork),c=>c.charCodeAt(0)),{headers:{'Content-Type':'image/webp','Cache-Control':'public, max-age=86400'}});
     const page=pages[url.pathname==='/'?'/index.html':url.pathname];
+    if(page&&/^\/(fonts|art)\//.test(url.pathname))return new Response(Uint8Array.from(atob(page.base64),c=>c.charCodeAt(0)),{headers:{'Content-Type':page.type,'Cache-Control':'public,max-age=604800'}});
     if(page)return new Response(page.base64 ? Uint8Array.from(atob(page.base64), c => c.charCodeAt(0)) : page.body,{headers:{'Content-Type':page.type}});
     const image=images[url.pathname];
     if(image)return Response.redirect(image,302);
