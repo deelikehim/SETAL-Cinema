@@ -14,11 +14,11 @@ function team(t,scores){
   return '<span class="fixture-team">'+logo+'<span>'+escape(t.name)+'</span>'+(scores?'<b>'+escape(t.score??'–')+'</b>':'')+'</span>';
 }
 function status(e){return e.state==='pre'?clock.format(new Date(e.date)):e.status||e.state}
-function playerGroups(squad){
+function playerGroups(squad,marks=()=>""){
   const list=squad.players||[];const known=list.some(p=>p.starter===true);
   return '<section><h3>'+escape(squad.name)+'</h3>'+(squad.formation?'<p class="hint">Formation '+escape(squad.formation)+'</p>':'')+(known?['Starters','Bench']:['Players']).map(label=>{
     const rows=list.filter(p=>!known||(label==='Starters')===!!p.starter);
-    return rows.length?'<h4>'+label+'</h4>'+rows.map(p=>'<div class="player-row"><small>'+escape(p.number||'')+'</small><span>'+escape(p.name)+'</span><small>'+escape(p.position||'')+'</small></div>').join(''):'';
+    return rows.length?'<h4>'+label+'</h4>'+rows.map(p=>'<div class="player-row"><small>'+escape(p.number||'')+'</small><span>'+escape(p.name)+' '+marks(p)+'</span><small>'+escape(p.position||'')+'</small></div>').join(''):'';
   }).join('')+'</section>';
 }
 function clubBadge(t){
@@ -69,11 +69,84 @@ function providerResult(m){
   if(m?.status==='MatchIng'||m?.isLive)return 'LIVE';
   return null;
 }
+// Following a club is separate from saving a single match.
+let teamScope='guest';
+export function setTeamScope(account,profile){
+  teamScope=JSON.stringify([account||'guest',profile||'main']);
+  document.querySelector('.goal-flash')?.remove();
+}
+const teamKey=t=>String(t.id||t.name);
+function teamPrefs(){
+  try{return JSON.parse(localStorage.getItem('clubs:'+teamScope))||{}}catch{return {}}
+}
+function followControls(event){
+  const box=document.createElement('div');box.className='team-follow';
+  function draw(){
+    const clubs=teamPrefs();
+    box.replaceChildren();
+    for(const t of event.teams){
+      const key=teamKey(t),on=Object.hasOwn(clubs,key),b=document.createElement('button');
+      b.type='button';b.className='chip';b.setAttribute('aria-pressed',String(on));
+      b.textContent=(on?'✓ Following ':'+ Follow ')+t.name;
+      b.onclick=()=>{
+        const next=teamPrefs();
+        if(on)delete next[key];else next[key]=t.name;
+        try{localStorage.setItem('clubs:'+teamScope,JSON.stringify(next));draw()}catch{b.textContent='Could not save this team'}
+      };
+      box.append(b);
+    }
+    const note=document.createElement('small');note.textContent='Follow for goal alerts while SCinema is open. Find team fixtures in Favourites.';box.append(note);
+  }
+  draw();return box;
+}
+const goalScores=new Map();
+function goalUpdates(events,clubs,scope=teamScope){
+  if(scope!==teamScope||document.hidden)return;
+  const messages=[];
+  for(const e of events){
+    if(!e.id||!['in','post'].includes(e.state))continue;
+    for(const team of e.teams){
+      const club=teamKey(team);
+      if(!Object.hasOwn(clubs,club)||!/^\d+$/.test(String(team.score)))continue;
+      const key=JSON.stringify([teamScope,e.id,club]),before=goalScores.get(key),value=Number(team.score);
+      if(goalScores.size>300)goalScores.delete(goalScores.keys().next().value);
+      goalScores.set(key,value);
+      if(before!=null&&value>before)messages.push({text:'⚽ '+team.name+' scored! '+e.teams.map(t=>t.name+' '+t.score).join(' – '),e});
+    }
+  }
+  if(!messages.length)return;
+  document.querySelector('.goal-flash')?.remove();
+  const box=document.createElement('aside');box.className='goal-flash';box.setAttribute('role','status');
+  for(const {text,e} of messages){
+    const a=document.createElement('a');a.textContent=text;
+    a.href=link(new URLSearchParams(),{date:dayOf(e.date),competition:e.competition,id:e.id,tab:'summary'});
+    a.onclick=()=>box.remove();box.append(a);
+  }
+  document.body.append(box);setTimeout(()=>box.remove(),7500);
+}
+async function checkClubs(){
+  if(document.hidden||location.hash.startsWith('#sports')||document.querySelector('video')||!Object.keys(teamPrefs()).length)return;
+  const scope=teamScope,clubs=teamPrefs();
+  try{
+    const data=await json('/api/fixtures?league=football-all&date='+dayOf(Date.now())+'&scores=1',AbortSignal.timeout(9000));
+    goalUpdates(data.events,clubs,scope);
+  }catch{}
+}
+setInterval(checkClubs,90000);
+function playerHonours(d){
+  const rows=d.squads.flatMap(s=>(s.players||[]).filter(p=>p.rating!=null||p.motm).map(p=>({...p,team:s.name})));
+  if(!rows.length&&!d.motm)return '';
+  const winner=d.motm||rows.find(p=>p.motm)?.name;
+  return '<section class="team-box">'+(winner?'<h3>Man of the Match</h3><p>'+escape(winner)+'</p>':'')+
+    (rows.some(p=>p.rating!=null)?'<h3>Player ratings</h3>'+rows.filter(p=>p.rating!=null).sort((a,b)=>b.rating-a.rating).map(p=>'<p>'+escape(p.name)+' · '+escape(p.team)+' <strong>'+escape(p.rating)+'</strong></p>').join(''):'')+'</section>';
+}
 function followScoreboard(signal,read,apply){
   let timer;
   async function refresh(){
-    try{const m=await read();if(!signal.aborted&&m)apply(m)}catch{}
-    if(!signal.aborted)timer=setTimeout(refresh,30000);
+    try{if(document.hidden)return schedule();const m=await read();if(!signal.aborted&&m)apply(m)}catch{}
+    schedule();
+  }
+  function schedule(){if(!signal.aborted)timer=setTimeout(refresh,30000);
   }
   signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
   void refresh();
@@ -432,6 +505,11 @@ async function report(root,q,league,signal){
     <nav aria-label="Match sections" class="report-tabs">${Object.entries(tabs).map(([k,name])=>'<a '+(tab===k?'aria-current="page"':'')+' href="'+link(q,{tab:k})+'">'+name+'</a>').join('')}</nav>
     <section class="report-body">${content||'<p class="source-note">'+tabs[tab]+' unavailable for this fixture.</p>'}</section>
     ${d.saved?'<p class="hint">Archived match report</p>':''}</article>`;
+  if(d.sport==='soccer'){
+    if(!tabOnly)goalUpdates([{...e,competition}],teamPrefs());
+    layout.querySelector('.scoreboard').after(followControls(e));
+    if(tab==='lineups')layout.querySelector('.report-body').insertAdjacentHTML('beforeend',playerHonours(d));
+  }
   const body=layout.querySelector('.report-body');
   body.onclick=ev=>{
     const btn=ev.target.closest('[data-comments]');
@@ -480,31 +558,56 @@ function leagueTitle(v,logo,href){
   const badge=logo?.startsWith('https://')?'<img alt="" src="'+escape(logo)+'">':sportIcon(['soccer','hockey','basketball','tennis','football','baseball'].indexOf(v[3]));
   return '<a class="competition-head" href="'+href+'">'+badge+'<span>'+escape(v[1])+'<small>'+escape(v[2])+'</small></span><i>›</i></a>';
 }
+const assistBoot='<svg role="img" aria-label="Assist" viewBox="0 0 24 24" width="16" height="16" style="vertical-align:middle;color:#68efc0" fill="currentColor"><title>Assist</title><path d="M2 5h4l2 3 3-1 4 4 6 2q2 1 1 5H2Q1 13 2 5Zm1 14h3v2H3zm6 0h3v2H9zm8 0h3v2h-3z"/><path stroke="#13221e" stroke-width="1.5" d="m10 11 2-2m1 4 2-2M3 16h18"/></svg>';
+function goalCredit(play){
+  const names=play.names||[],ids=play.participantIds||[];
+  const own=/own[- ]goal/i.test(play.type+' '+play.text);
+  const assisted=play.text?.match(/assisted by (.+?)(?= with | following | after | from |[.!]?$)/i)?.[1];
+  const scorer=names[0]||play.text?.match(/\d+\. (.+?) \(/)?.[1];
+  const assist=own?'':names[1]||assisted;
+  return {scorer,assist:assist!==scorer?assist:'',own,ids};
+}
+function playerMarks(d,p,team){
+  let icons='';
+  for(const play of d.plays){
+    if(play.goal){
+      const {scorer,assist,own,ids}=goalCredit(play);
+      const matches=(name,i)=>name&&(p.id&&ids[i]?String(p.id)===String(ids[i]):
+        name===p.name&&(!team||!play.team||own||team===play.team));
+      if(matches(scorer,0))icons+=own?'<abbr title="Own goal">OG</abbr>':'<span role="img" aria-label="Goal">⚽</span>';
+      else if(matches(assist,1))icons+=assistBoot;
+    }else if(play.names?.includes(p.name)&&(!team||!play.team||team===play.team)){
+      icons+=play.type==='substitution'?(play.names[0]===p.name?'↑':'↓'):play.type?.includes('yellow')?'🟨':play.type?.includes('red-card')?'🟥':'';
+    }
+  }
+  return icons;
+}
 function summaryView(d,comments){
   const items=comments?d.commentary||[]:d.plays;
   const score=[0,0];
   let rows='';
   for(const p of items){
     const side=d.event.teams.findIndex(t=>t.id&&t.id===p.team);
-    if(comments||!p.type||d.sport!=='soccer'){rows+='<li><time>'+escape(p.time)+'</time><span>'+escape(p.text)+'</span></li>';continue}
+    if(comments||(!p.type&&!p.goal)||d.sport!=='soccer'){rows+='<li><time>'+escape(p.time)+'</time><span>'+escape(p.text)+'</span></li>';continue}
     const isGoal=p.goal&&side>=0;
     if(isGoal)score[side]++;
     const half=p.type==='halftime',end=p.type==='end-regular-time';
     if(half||end){rows+='<li class="period"><time>'+(half?'HT':'FT')+'</time><b>'+escape(end?d.event.teams.map(t=>t.score).join(' – '):score.join(' – '))+'</b></li>';continue}
-    if(!p.names?.length)continue;
-    const symbol=isGoal?'⚽':p.type.includes('yellow')?'🟨':p.type.includes('red-card')?'🟥':p.type==='substitution'?'⇄':'•';
-    const names=p.names.map(escape).join('<br>');
-    rows+='<li class="moment"><time>'+escape(p.time)+'</time><span>'+(side===0?names:'')+'</span><b>'+symbol+(isGoal?' '+score.join(' – '):'')+'</b><span>'+(side!==0?names:'')+'</span></li>';
+    if(!p.names?.length&&!p.goal)continue;
+    const symbol=p.goal?'⚽':p.type.includes('yellow')?'🟨':p.type.includes('red-card')?'🟥':p.type==='substitution'?'⇄':'•';
+    const credit=p.goal&&goalCredit(p);
+    const names=credit?escape(credit.scorer||p.text)+(credit.own?' (OG)':'')+
+      (credit.assist?'<small class="goal-assist">'+assistBoot+' Assist · '+escape(credit.assist)+'</small>':''):p.names.map(escape).join('<br>');
+    rows+='<li class="moment'+(isGoal?' scored':'')+'"><time>'+escape(p.time)+'</time><span>'+(side===0?names:'')+'</span><b>'+symbol+(isGoal?' '+score.join(' – '):'')+'</b><span>'+(side!==0?names:'')+'</span></li>';
   }
   return '<div class="event-switch">'+['Events','Commentary'].map((n,i)=>'<button data-comments="'+i+'" aria-pressed="'+(!!i===comments)+'">'+n+'</button>').join('')+'</div>'+
     (rows?'<ol class="moments">'+rows+'</ol>':'<p class="source-note">'+(comments?'Commentary':'Events')+' unavailable for this match.</p>');
 }
 function formations(d){
   const sides=d.event.teams.map((t,i)=>d.squads.find(s=>s.id&&s.id===t.id)||d.squads[i]);
-  if(!sides.every(s=>s?.formation&&s.players.filter(p=>p.starter).length===11&&s.formation.split('-').reduce((n,v)=>n+Number(v),0)===10))return d.squads.length?'<div class="squad-grid">'+d.squads.map(playerGroups).join('')+'</div>':'';
+  if(!sides.every(s=>s?.formation&&s.players.filter(p=>p.starter).length===11&&s.formation.split('-').reduce((n,v)=>n+Number(v),0)===10))return d.squads.length?'<div class="squad-grid">'+d.squads.map(s=>playerGroups(s,p=>playerMarks(d,p,s.id))).join('')+'</div>':'';
   function badge(p){
-    const items=d.plays.filter(x=>x.names?.includes(p.name));
-    const icon=items.map(x=>x.goal?'⚽':x.type==='substitution'?x.names[0]===p.name?'↑':'↓':x.type?.includes('yellow')?'🟨':x.type?.includes('red-card')?'🟥':'').join('');
+    const icon=playerMarks(d,p,sides.find(s=>s.players.includes(p))?.id);
     return '<b class="jersey">'+escape(p.number||'–')+'<em>'+icon+'</em></b>';
   }
   function half(s,i){
@@ -635,7 +738,7 @@ export async function fixturesPage(root,arg){
   const day=Number.isFinite(Date.parse(q.get('date')))&&/^\d{4}-\d{2}-\d{2}$/.test(q.get('date'))?q.get('date'):today;q.set('date',day);
   root.innerHTML='<section class="page sports-page"><h1>Match centre</h1><p>Loading fixtures…</p></section>';
   try{
-    configs??=await json('/sports/leagues.json',signal);const league=q.get('league'),sport=q.get('sport');
+    configs??=await json('/sports/leagues.json?v=114',signal);const league=q.get('league'),sport=q.get('sport');
     if(q.has('provider')){
       const id=q.get('provider');
       const detail=await providerFeed('stream',{matchId:id},signal);
@@ -660,6 +763,11 @@ export async function fixturesPage(root,arg){
     const choice=sports.includes(sport)?sport:configs[league]?.[0]||'Football';
     const entries=Object.entries(configs).filter(([k,v])=>v[0]===choice&&(!league||k===league))
       .sort(([a],[b])=>Number(b==='nga.1')-Number(a==='nga.1'));
+    const football=choice==='Football';
+    const featured=['eng.league_cup','ksa.1','usa.1','eng.1','nga.1','uefa.champions','eng.fa'];
+    const footballOptions=football?Object.entries(configs).filter(([,v])=>v[3]==='soccer')
+      .sort(([a,x],[b,y])=>(featured.indexOf(a)+1||999)-(featured.indexOf(b)+1||999)||x[1].localeCompare(y[1]))
+      .map(([k,v])=>'<option value="'+escape(k)+'" '+(league===k?'selected':'')+'>'+escape(v[1])+' · '+escape(v[2])+'</option>').join(''):'';
     const live=q.has('live'),savedOnly=q.has('stars');
     const dateLabel=day===today?'Today':day===shift(today,-1)?'Yesterday':day===shift(today,1)?'Tomorrow':longDate(day).replace(/^\w+ /,'');
     const dayLink=n=>link(q,{date:shift(day,n),live:null});
@@ -673,6 +781,7 @@ export async function fixturesPage(root,arg){
         <a aria-label="Next day" href="${dayLink(1)}">›</a>
         <label class="date-button"><b>${Number(day.slice(-2))}</b><input aria-label="Fixture date" type="date" value="${day}"></label>
       </div>
+      ${football?'<select class="competition-picker" aria-label="Football competition"><option value="">All football competitions</option>'+footballOptions+'</select>':''}
       ${league?'<a class="return-leagues" href="'+link(q,{league:null})+'">‹ All leagues</a>':''}
       <div id="schedule" aria-live="polite"></div>
       <small class="source-note">Lagos time (WAT) · Match data from ESPN</small>
@@ -683,12 +792,14 @@ export async function fixturesPage(root,arg){
     coverage.open=q.has('feed')||q.has('providerLeague');
     const selected=root.querySelector('.sport-switch [aria-pressed=true]');
     if(selected)selected.parentElement.scrollLeft=Math.max(0,selected.offsetLeft-24);
+    const competitionPicker=root.querySelector('.competition-picker');
+    if(competitionPicker)competitionPicker.onchange=()=>location.hash=link(q,{league:competitionPicker.value||null,live:null,stars:null,competition:null});
     const picker=root.querySelector('input');
     picker.onclick=()=>{try{picker.showPicker?.()}catch{}};
     picker.onchange=e=>{if(e.target.value)location.hash=link(q,{date:e.target.value,live:null})};
     const container=root.querySelector('#schedule'),rows=new Map();
     let incomplete=0,done=0;
-    let favKey='sc-fixture-stars:';try{favKey+=sessionStorage.getItem('sc-active-profile')||'guest'}catch{}
+    const favKey='sc-fixture-stars:'+teamScope;
     let stars=new Set();
     try{stars=new Set(JSON.parse(localStorage.getItem(favKey)||'[]'))}catch{}
     container.onclick=click=>{
@@ -708,9 +819,12 @@ export async function fixturesPage(root,arg){
     function paint(){
       if(signal.aborted)return;
       let html='';
-      for(const [k,v] of entries){
+      const clubs=football?teamPrefs():{};
+      const follows=e=>e.teams.some(t=>Object.hasOwn(clubs,teamKey(t)));
+      const groups=[...entries].sort(([a],[b])=>Number(rows.get(b)?.events?.some(follows)||false)-Number(rows.get(a)?.events?.some(follows)||false));
+      for(const [k,v] of groups){
         const result=rows.get(k);
-        const events=(result?.events||[]).filter(e=>dayOf(e.date)===day&&(!live||e.state==='in')&&(!savedOnly||stars.has(k+'/'+e.id))).sort((a,b)=>a.date.localeCompare(b.date));
+        const events=(result?.events||[]).filter(e=>dayOf(e.date)===day&&(!live||e.state==='in')&&(!savedOnly||stars.has(k+'/'+e.id)||follows(e))).sort((a,b)=>Number(follows(b))-Number(follows(a))||a.date.localeCompare(b.date));
         if(!events.length)continue;
         html+='<section class="league-group">'+leagueTitle(v,events[0].leagueLogo,link(q,{league:league?null:k}))+events.map(e=>{
           const key=k+'/'+e.id;
@@ -721,13 +835,32 @@ export async function fixturesPage(root,arg){
             <button class="star-game" data-star="${escape(key)}" aria-pressed="${stars.has(key)}" aria-label="Favourite ${escape(e.teams.map(t=>t.name).join(' vs '))}"><svg viewBox="0 0 24 24"><path d="m12 2 3 6.5 7 1-5 5 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5-5 7-1Z"/></svg></button></div>`;
         }).join('')+(result.saved?'<small>Saved fixtures</small>':'')+'</section>';
       }
-      const note=done<entries.length?'Loading leagues…':incomplete===entries.length?'The schedule is temporarily unavailable.':!html?savedOnly?'No favourites for this date. Tap a star to save a match.':live?'No live matches right now.':'No fixtures for this date.':incomplete?'Some league feeds are unavailable.':'';
+      const note=done<entries.length?'Loading leagues…':incomplete===entries.length&&!html?'The schedule is temporarily unavailable. Try selecting a competition.':!html?savedOnly?'No favourites for this date. Follow teams from a match or tap a star.':live?'No live matches right now.':incomplete?'Some league feeds are unavailable.':league?'No fixtures for this competition on this date. Try another day.':'No fixtures for this date.':incomplete?'Some league feeds are unavailable.':'';
       container.innerHTML=html+(note?'<p class="source-note">'+note+'</p>':'');
     }
     async function refresh(){
       if(signal.aborted)return;
       done=0;incomplete=0;
-      await Promise.all(entries.map(async([k])=>{
+      if(football&&!league){
+        const key='football-all:'+day;
+        try{
+          let slot=cache.get(key);
+          if(!slot||Date.now()-slot.at>45000){
+            const data=await json('/api/fixtures?league=football-all&date='+day,signal);
+            slot={at:Date.now(),data};cache.set(key,slot);
+          }
+          const grouped=new Map();
+          for(const event of slot.data.events){
+            const k=event.competition;
+            if(!grouped.has(k))grouped.set(k,{events:[],saved:slot.data.saved});
+            grouped.get(k).events.push(event);
+          }
+          rows.clear();
+          for(const [k,v] of grouped)rows.set(k,v);
+          if(slot.data.partial)incomplete++;
+        }catch{incomplete=entries.length}
+        done=entries.length;paint();
+      }else await Promise.all(entries.map(async([k])=>{
         const key=k+day;
         try{
           let slot=cache.get(key);
@@ -740,6 +873,7 @@ export async function fixturesPage(root,arg){
         done++;paint();
       }));
       if(!signal.aborted&&day===today){
+        if(football)for(const [competition,result] of rows)if(!result.saved)goalUpdates(result.events.map(e=>({...e,competition})),teamPrefs());
         const timer=setTimeout(()=>{if(!document.hidden)refresh();else document.addEventListener('visibilitychange',refresh,{once:true,signal})},60000);
         signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
       }
