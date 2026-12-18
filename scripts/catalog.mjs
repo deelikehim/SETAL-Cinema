@@ -39,3 +39,17 @@ export async function scheduledRefresh(app,db,now){
   await db.prepare('UPDATE sc_refresh SET items=?,due=? WHERE id=1 AND due=?').bind(json,now+5*86400000,lease).run();
   return recent;
 }
+
+// Keep the original publication batch across metadata and language updates.
+export function stampReleases(previous,items,now){
+  const titleKey=x=>x.title.toLowerCase().replace(/\s*\[(english|hindi|french|arabic|dubbed)\]$/,'').trim()+'|'+x.releaseDate.slice(0,4);
+  const known=new Map(),ids=new Map();
+  for(const x of previous)if(+x.subjectType===1&&x.releaseDate){
+    known.set(titleKey(x),x.scBatch||1);ids.set(x.subjectId,x.scBatch||1);
+  }
+  for(const x of items){
+    if(+x.subjectType!==1||!x.releaseDate)continue;
+    const age=now-Date.parse(x.releaseDate);
+    x.scBatch=ids.get(x.subjectId)||known.get(titleKey(x))||(age>=0&&age<30*86400000?now:1);
+  }
+}

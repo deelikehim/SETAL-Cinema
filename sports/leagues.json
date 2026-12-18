@@ -3,73 +3,1668 @@
   "Football",
   "Premier League",
   "England",
-  "soccer"
+  "soccer",
+  "700",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/23.png"
  ],
  "esp.1": [
   "Football",
   "LaLiga",
   "Spain",
-  "soccer"
+  "soccer",
+  "740",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/15.png"
  ],
  "ita.1": [
   "Football",
   "Serie A",
   "Italy",
-  "soccer"
+  "soccer",
+  "730",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/12.png"
  ],
  "ger.1": [
   "Football",
   "Bundesliga",
   "Germany",
-  "soccer"
+  "soccer",
+  "720",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/10.png"
  ],
  "fra.1": [
   "Football",
   "Ligue 1",
   "France",
-  "soccer"
+  "soccer",
+  "710",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/9.png"
  ],
  "uefa.champions": [
   "Football",
   "UEFA Champions League",
   "Europe",
-  "soccer"
+  "soccer",
+  "775",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2.png"
  ],
  "uefa.europa": [
   "Football",
   "UEFA Europa League",
   "Europe",
-  "soccer"
+  "soccer",
+  "776",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2310.png"
  ],
  "eng.2": [
   "Football",
   "Championship",
   "England",
-  "soccer"
+  "soccer",
+  "3914",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/24.png"
  ],
  "eng.w.1": [
   "Football",
   "Women's Super League",
   "England",
-  "soccer"
+  "soccer",
+  "8097",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2314.png"
  ],
  "nga.1": [
   "Football",
   "NPFL",
   "Nigeria",
-  "soccer"
+  "soccer",
+  "8345"
  ],
  "rsa.1": [
   "Football",
   "Premiership",
   "South Africa",
-  "soccer"
+  "soccer",
+  "3937"
  ],
  "usa.1": [
   "Football",
-  "Major League Soccer",
+  "MLS · Major League Soccer",
   "USA & Canada",
-  "soccer"
+  "soccer",
+  "770",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/19.png"
+ ],
+ "eng.league_cup": [
+  "Football",
+  "Carabao Cup",
+  "England",
+  "soccer",
+  "3920",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/41.png"
+ ],
+ "ksa.1": [
+  "Football",
+  "Saudi Pro League",
+  "Saudi Arabia",
+  "soccer",
+  "21231",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2488.png"
+ ],
+ "eng.fa": [
+  "Football",
+  "FA Cup",
+  "England",
+  "soccer",
+  "3918",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/40.png"
+ ],
+ "esp.copa_del_rey": [
+  "Football",
+  "Copa del Rey",
+  "Spain",
+  "soccer",
+  "3951",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/80.png"
+ ],
+ "ita.coppa_italia": [
+  "Football",
+  "Coppa Italia",
+  "Italy",
+  "soccer",
+  "3956",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2192.png"
+ ],
+ "ger.dfb_pokal": [
+  "Football",
+  "DFB-Pokal",
+  "Germany",
+  "soccer",
+  "3954",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2061.png"
+ ],
+ "fra.coupe_de_france": [
+  "Football",
+  "Coupe de France",
+  "France",
+  "soccer",
+  "3952",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/182.png"
+ ],
+ "uefa.europa.conf": [
+  "Football",
+  "UEFA Conference League",
+  "Europe",
+  "soccer",
+  "20296",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/20296.png"
+ ],
+ "fifa.world": [
+  "Football",
+  "FIFA World Cup",
+  "International",
+  "soccer",
+  "606",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/4.png"
+ ],
+ "fifa.wwc": [
+  "Football",
+  "FIFA Women's World Cup",
+  "International",
+  "soccer",
+  "795",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/60.png"
+ ],
+ "usa.nwsl": [
+  "Football",
+  "NWSL",
+  "USA",
+  "soccer",
+  "8301",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2323.png"
+ ],
+ "concacaf.nations.league": [
+  "Football",
+  "Concacaf Nations League",
+  "North & Central America",
+  "soccer",
+  "19267",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2406.png"
+ ],
+ "uefa.nations": [
+  "Football",
+  "UEFA Nations League",
+  "Europe",
+  "soccer",
+  "2395",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2395.png"
+ ],
+ "mex.1": [
+  "Football",
+  "Mexican Liga BBVA MX",
+  "Mexico",
+  "soccer",
+  "760",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/22.png"
+ ],
+ "fifa.intercontinental_cup": [
+  "Football",
+  "FIFA Intercontinental Cup",
+  "International",
+  "soccer",
+  "22902"
+ ],
+ "fifa.friendly": [
+  "Football",
+  "International Friendly",
+  "International",
+  "soccer",
+  "3922",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/53.png"
+ ],
+ "concacaf.leagues.cup": [
+  "Football",
+  "Leagues Cup",
+  "North & Central America",
+  "soccer",
+  "19425",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2410.png"
+ ],
+ "campeones.cup": [
+  "Football",
+  "Campeones Cup",
+  "International",
+  "soccer",
+  "18771"
+ ],
+ "usa.nwsl.cup": [
+  "Football",
+  "NWSL Challenge Cup",
+  "USA",
+  "soccer",
+  "19868",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2445.png"
+ ],
+ "fifa.shebelieves": [
+  "Football",
+  "HerLENS Cup",
+  "International",
+  "soccer",
+  "19728"
+ ],
+ "uefa.wchampions": [
+  "Football",
+  "UEFA Women's Champions League",
+  "Europe",
+  "soccer",
+  "19483",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2408.png"
+ ],
+ "ned.1": [
+  "Football",
+  "Dutch Eredivisie",
+  "Netherlands",
+  "soccer",
+  "725",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/11.png"
+ ],
+ "esp.super_cup": [
+  "Football",
+  "Spanish Supercopa",
+  "Spain",
+  "soccer",
+  "8102",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/431.png"
+ ],
+ "ita.super_cup": [
+  "Football",
+  "Italian Supercoppa",
+  "Italy",
+  "soccer",
+  "8103"
+ ],
+ "fra.super_cup": [
+  "Football",
+  "French Trophee des Champions",
+  "France",
+  "soccer",
+  "8357"
+ ],
+ "ger.playoff.relegation": [
+  "Football",
+  "German Bundesliga Promotion/Relegation Playoff",
+  "Germany",
+  "soccer",
+  "8304"
+ ],
+ "ger.super_cup": [
+  "Football",
+  "German Supercup",
+  "Germany",
+  "soccer",
+  "8101"
+ ],
+ "eng.charity": [
+  "Football",
+  "English FA Community Shield",
+  "England",
+  "soccer",
+  "5329"
+ ],
+ "eng.w.promotion.relegation": [
+  "Football",
+  "English Women's Super League Promotion/Relegation Playoff",
+  "England",
+  "soccer",
+  "24405"
+ ],
+ "concacaf.womens.championship": [
+  "Football",
+  "Concacaf W Championship",
+  "North & Central America",
+  "soccer",
+  "18969",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/18969.png"
+ ],
+ "fifa.wworldq.uefa": [
+  "Football",
+  "FIFA Women's World Cup Qualifying - UEFA",
+  "International",
+  "soccer",
+  "20649"
+ ],
+ "fifa.friendly.w": [
+  "Football",
+  "Women's International Friendly",
+  "International",
+  "soccer",
+  "3923",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/70.png"
+ ],
+ "usa.open": [
+  "Football",
+  "U.S. Open Cup",
+  "USA",
+  "soccer",
+  "5337",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/69.png"
+ ],
+ "conmebol.libertadores": [
+  "Football",
+  "CONMEBOL Libertadores",
+  "South America",
+  "soccer",
+  "783",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/58.png"
+ ],
+ "concacaf.champions": [
+  "Football",
+  "Concacaf Champions Cup",
+  "North & Central America",
+  "soccer",
+  "5699",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2298.png"
+ ],
+ "fifa.worldq.uefa": [
+  "Football",
+  "FIFA World Cup Qualifying - UEFA",
+  "International",
+  "soccer",
+  "786",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/67.png"
+ ],
+ "fifa.wcq.ply": [
+  "Football",
+  "FIFA World Cup Qualifying - Playoff Tournament",
+  "International",
+  "soccer",
+  "23449"
+ ],
+ "fifa.worldq.concacaf": [
+  "Football",
+  "FIFA World Cup Qualifying - Concacaf",
+  "International",
+  "soccer",
+  "788",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/64.png"
+ ],
+ "fifa.worldq.afc": [
+  "Football",
+  "FIFA World Cup Qualifying - AFC",
+  "International",
+  "soccer",
+  "789",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/62.png"
+ ],
+ "fifa.worldq.caf": [
+  "Football",
+  "FIFA World Cup Qualifying - CAF",
+  "International",
+  "soccer",
+  "790",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/63.png"
+ ],
+ "fifa.worldq.conmebol": [
+  "Football",
+  "FIFA World Cup Qualifying - CONMEBOL",
+  "International",
+  "soccer",
+  "787",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/65.png"
+ ],
+ "fifa.worldq.ofc": [
+  "Football",
+  "FIFA World Cup Qualifying - OFC",
+  "International",
+  "soccer",
+  "792",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/66.png"
+ ],
+ "fifa.wwcq.ply": [
+  "Football",
+  "FIFA Women's World Cup Qualifying - Playoff Tournament",
+  "International",
+  "soccer",
+  "21211"
+ ],
+ "uefa.w.nations": [
+  "Football",
+  "UEFA Women's Nations League",
+  "Europe",
+  "soccer",
+  "23088"
+ ],
+ "usa.w.usl.1": [
+  "Football",
+  "USL Super League",
+  "USA",
+  "soccer",
+  "23633"
+ ],
+ "uefa.champions_qual": [
+  "Football",
+  "UEFA Champions League Qualifying",
+  "Europe",
+  "soccer",
+  "19874"
+ ],
+ "uefa.wchampions_qual": [
+  "Football",
+  "UEFA Women's Champions League Qualifying",
+  "Europe",
+  "soccer",
+  "24458"
+ ],
+ "eng.w.fa": [
+  "Football",
+  "English Women's FA Cup",
+  "England",
+  "soccer",
+  "20226"
+ ],
+ "eng.w.league_cup": [
+  "Football",
+  "English WSL Players Cup",
+  "England",
+  "soccer",
+  "23390"
+ ],
+ "esp.w.1": [
+  "Football",
+  "Spanish Liga F",
+  "Spain",
+  "soccer",
+  "20956"
+ ],
+ "esp.copa_de_la_reina": [
+  "Football",
+  "Spanish Copa de la Reina",
+  "Spain",
+  "soccer",
+  "20381"
+ ],
+ "fra.w.1": [
+  "Football",
+  "French Première Ligue",
+  "France",
+  "soccer",
+  "20955"
+ ],
+ "fifa.w.champions_cup": [
+  "Football",
+  "FIFA Women's Champions Cup",
+  "International",
+  "soccer",
+  "24081"
+ ],
+ "ned.cup": [
+  "Football",
+  "Dutch KNVB Beker",
+  "Netherlands",
+  "soccer",
+  "3957",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2196.png"
+ ],
+ "sco.1": [
+  "Football",
+  "Scottish Premiership",
+  "Scotland",
+  "soccer",
+  "735",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/45.png"
+ ],
+ "sco.tennents": [
+  "Football",
+  "Scottish Cup",
+  "Scotland",
+  "soccer",
+  "3959"
+ ],
+ "sco.cis": [
+  "Football",
+  "Scottish League Cup",
+  "Scotland",
+  "soccer",
+  "5330"
+ ],
+ "aus.1": [
+  "Football",
+  "Australian A-League Men",
+  "Australia",
+  "soccer",
+  "3906",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/1308.png"
+ ],
+ "aus.w.1": [
+  "Football",
+  "Australian A-League Women",
+  "Australia",
+  "soccer",
+  "18992",
+  "http://a.espncdn.com/i/leaguelogos/soccer/500/2402.png"
+ ],
+ "ksa.kings.cup": [
+  "Football",
+  "Saudi King's Cup",
+  "Saudi Arabia",
+  "soccer",
+  "22057"
+ ],
+ "por.1": [
+  "Football",
+  "Portuguese Primeira Liga",
+  "Portugal",
+  "soccer",
+  "715",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/14.png"
+ ],
+ "por.taca.portugal": [
+  "Football",
+  "Taca de Portugal",
+  "Portugal",
+  "soccer",
+  "20922"
+ ],
+ "tur.1": [
+  "Football",
+  "Turkish Super Lig",
+  "Türkiye",
+  "soccer",
+  "3946",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/18.png"
+ ],
+ "caf.nations": [
+  "Football",
+  "Africa Cup of Nations",
+  "Africa",
+  "soccer",
+  "3908",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/76.png"
+ ],
+ "afc.champions": [
+  "Football",
+  "AFC Champions League Elite",
+  "Asia",
+  "soccer",
+  "3902",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2200.png"
+ ],
+ "caf.nations_qual": [
+  "Football",
+  "Africa Cup of Nations Qualifying",
+  "Africa",
+  "soccer",
+  "8315"
+ ],
+ "afc.cup": [
+  "Football",
+  "AFC Champions League Two",
+  "Asia",
+  "soccer",
+  "2466",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2243.png"
+ ],
+ "fifa.cwc": [
+  "Football",
+  "FIFA Club World Cup",
+  "International",
+  "soccer",
+  "5501",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/1932.png"
+ ],
+ "fifa.olympics": [
+  "Football",
+  "Men's Olympic Soccer Tournament",
+  "International",
+  "soccer",
+  "3924",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/71.png"
+ ],
+ "fifa.w.olympics": [
+  "Football",
+  "Women's Olympic Soccer Tournament",
+  "International",
+  "soccer",
+  "3925",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/84.png"
+ ],
+ "concacaf.gold": [
+  "Football",
+  "Concacaf Gold Cup",
+  "North & Central America",
+  "soccer",
+  "4004",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/59.png"
+ ],
+ "concacaf.gold_qual": [
+  "Football",
+  "Concacaf Gold Cup Qualifying",
+  "North & Central America",
+  "soccer",
+  "19778"
+ ],
+ "concacaf.w.gold": [
+  "Football",
+  "Concacaf W Gold Cup",
+  "North & Central America",
+  "soccer",
+  "22060"
+ ],
+ "concacaf.confederations_playoff": [
+  "Football",
+  "Concacaf Cup",
+  "North & Central America",
+  "soccer",
+  "8360"
+ ],
+ "concacaf.w.champions_cup": [
+  "Football",
+  "Concacaf W Champions Cup",
+  "North & Central America",
+  "soccer",
+  "22946"
+ ],
+ "uefa.euro": [
+  "Football",
+  "UEFA European Championship",
+  "Europe",
+  "soccer",
+  "781",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/74.png"
+ ],
+ "uefa.euroq": [
+  "Football",
+  "UEFA European Championship Qualifying",
+  "Europe",
+  "soccer",
+  "3947",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/56.png"
+ ],
+ "uefa.weuro": [
+  "Football",
+  "UEFA Women's European Championship",
+  "Europe",
+  "soccer",
+  "17915",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2381.png"
+ ],
+ "uefa.euro_u21": [
+  "Football",
+  "UEFA European Under-21 Championship",
+  "Europe",
+  "soccer",
+  "5693",
+  "http://a.espncdn.com/i/leaguelogos/soccer/500/2284.png"
+ ],
+ "uefa.super_cup": [
+  "Football",
+  "UEFA Super Cup",
+  "Europe",
+  "soccer",
+  "5462",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/1272.png"
+ ],
+ "conmebol.america": [
+  "Football",
+  "Copa América",
+  "South America",
+  "soccer",
+  "780",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/83.png"
+ ],
+ "conmebol.america.femenina": [
+  "Football",
+  "Copa América Femenina",
+  "South America",
+  "soccer",
+  "20703"
+ ],
+ "usa.usl.1": [
+  "Football",
+  "USL Championship",
+  "USA",
+  "soccer",
+  "4002",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2292.png"
+ ],
+ "usa.usl.l1": [
+  "Football",
+  "USL League One",
+  "USA",
+  "soccer",
+  "19915",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2452.png"
+ ],
+ "usa.usl.l1.cup": [
+  "Football",
+  "USL Cup",
+  "USA",
+  "soccer",
+  "22059"
+ ],
+ "mex.2": [
+  "Football",
+  "Mexican Liga de Expansión MX",
+  "Mexico",
+  "soccer",
+  "3932",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2306.png"
+ ],
+ "mex.w.1": [
+  "Football",
+  "Mexican Liga BBVA MX Femenil",
+  "Mexico",
+  "soccer",
+  "23541"
+ ],
+ "global.finalissima": [
+  "Football",
+  "CONMEBOL-UEFA Cup of Champions",
+  "International",
+  "soccer",
+  "20704"
+ ],
+ "global.u20.intercontinental_cup": [
+  "Football",
+  "CONMEBOL-UEFA U20 Intercontinental Cup",
+  "International",
+  "soccer",
+  "22781"
+ ],
+ "global.w.finalissima": [
+  "Football",
+  "CONMEBOL-UEFA Women's Cup of Champions",
+  "International",
+  "soccer",
+  "21191"
+ ],
+ "fifa.world.u20": [
+  "Football",
+  "FIFA Under-20 World Cup",
+  "International",
+  "soccer",
+  "5694",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2285.png"
+ ],
+ "afc.asian.cup": [
+  "Football",
+  "AFC Asian Cup",
+  "Asia",
+  "soccer",
+  "20219",
+  "https://a.espncdn.com/combiner/i?img=/i/leaguelogos/soccer/500/2243.png"
+ ],
+ "afc.w.asian.cup": [
+  "Football",
+  "AFC Women's Asian Cup",
+  "Asia",
+  "soccer",
+  "23537"
+ ],
+ "afc.cupq": [
+  "Football",
+  "AFC Asian Cup Qualifiers",
+  "Asia",
+  "soccer",
+  "5662",
+  "http://a.espncdn.com/i/leaguelogos/soccer/500/2246.png"
+ ],
+ "aff.championship": [
+  "Football",
+  "ASEAN Championship",
+  "Southeast Asia",
+  "soccer",
+  "5672",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2261.png"
+ ],
+ "caf.w.nations": [
+  "Football",
+  "Women's Africa Cup of Nations",
+  "Africa",
+  "soccer",
+  "23523"
+ ],
+ "caf.championship": [
+  "Football",
+  "African Nations Championship",
+  "Africa",
+  "soccer",
+  "8365"
+ ],
+ "can.w.nsl": [
+  "Football",
+  "Northern Super League",
+  "Canada",
+  "soccer",
+  "23286"
+ ],
+ "uefa.europa_qual": [
+  "Football",
+  "UEFA Europa League Qualifying",
+  "Europe",
+  "soccer",
+  "19887"
+ ],
+ "uefa.europa.conf_qual": [
+  "Football",
+  "UEFA Conference League Qualifying",
+  "Europe",
+  "soccer",
+  "20221"
+ ],
+ "uefa.w.europa": [
+  "Football",
+  "UEFA Women's Europa Cup",
+  "Europe",
+  "soccer",
+  "24079"
+ ],
+ "afc.champions_qual": [
+  "Football",
+  "AFC Champions League Elite Qualifying",
+  "Asia",
+  "soccer",
+  "24452"
+ ],
+ "afc.cup_qual": [
+  "Football",
+  "AFC Champions League Two Qualifying",
+  "Asia",
+  "soccer",
+  "24455"
+ ],
+ "club.friendly": [
+  "Football",
+  "Club Friendly",
+  "International",
+  "soccer",
+  "19834"
+ ],
+ "nonfifa": [
+  "Football",
+  "Non-FIFA Friendly",
+  "International",
+  "soccer",
+  "19725"
+ ],
+ "rus.1": [
+  "Football",
+  "Russian Premier League",
+  "Russia",
+  "soccer",
+  "3939",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/106.png"
+ ],
+ "rus.1.promotion.relegation": [
+  "Football",
+  "Russian Premier League Relegation/Promotion Playoffs",
+  "Russia",
+  "soccer",
+  "20731"
+ ],
+ "bel.1": [
+  "Football",
+  "Belgian Pro League",
+  "Belgium",
+  "soccer",
+  "3901",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/6.png"
+ ],
+ "bel.promotion.relegation": [
+  "Football",
+  "Belgian Pro League Promotion/Relegation Playoffs",
+  "Belgium",
+  "soccer",
+  "20116"
+ ],
+ "esp.2": [
+  "Football",
+  "Spanish LALIGA 2",
+  "Spain",
+  "soccer",
+  "3921",
+  "http://a.espncdn.com/i/leaguelogos/soccer/500/107.png"
+ ],
+ "ger.2": [
+  "Football",
+  "German 2. Bundesliga",
+  "Germany",
+  "soccer",
+  "3927",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/97.png"
+ ],
+ "ita.2": [
+  "Football",
+  "Italian Serie B",
+  "Italy",
+  "soccer",
+  "3931",
+  "http://a.espncdn.com/i/leaguelogos/soccer/500/99.png"
+ ],
+ "fra.1.promotion.relegation": [
+  "Football",
+  "French Ligue 1 Promotion/Relegation Playoffs",
+  "France",
+  "soccer",
+  "20159"
+ ],
+ "fra.2": [
+  "Football",
+  "French Ligue 2",
+  "France",
+  "soccer",
+  "3926",
+  "http://a.espncdn.com/i/leaguelogos/soccer/500/96.png"
+ ],
+ "por.1.promotion.relegation": [
+  "Football",
+  "Portuguese Primeira Liga Promotion/Relegation Playoffs",
+  "Portugal",
+  "soccer",
+  "20186"
+ ],
+ "aut.1": [
+  "Football",
+  "Austrian Bundesliga",
+  "Austria",
+  "soccer",
+  "3907",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/5.png"
+ ],
+ "gre.1": [
+  "Football",
+  "Greek Super League",
+  "Greece",
+  "soccer",
+  "3955",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/98.png"
+ ],
+ "chn.1": [
+  "Football",
+  "Chinese Super League",
+  "China",
+  "soccer",
+  "8376",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2350.png"
+ ],
+ "global.club_challenge": [
+  "Football",
+  "CONMEBOL-UEFA Club Challenge",
+  "International",
+  "soccer",
+  "21597"
+ ],
+ "ned.supercup": [
+  "Football",
+  "Dutch Johan Cruyff Shield",
+  "Netherlands",
+  "soccer",
+  "10749"
+ ],
+ "global.pinatar_cup": [
+  "Football",
+  "Pinatar Cup",
+  "International",
+  "soccer",
+  "20571"
+ ],
+ "friendly.emirates_cup": [
+  "Football",
+  "Emirates Cup",
+  "International",
+  "soccer",
+  "11108"
+ ],
+ "esp.joan_gamper": [
+  "Football",
+  "Trofeo Joan Gamper",
+  "Spain",
+  "soccer",
+  "17929"
+ ],
+ "jpn.world_challenge": [
+  "Football",
+  "Japanese J.League World Challenge",
+  "Japan",
+  "soccer",
+  "17931"
+ ],
+ "global.arnold.clark_cup": [
+  "Football",
+  "Arnold Clark Cup",
+  "International",
+  "soccer",
+  "20566"
+ ],
+ "fifa.conmebol.olympicsq": [
+  "Football",
+  "CONMEBOL Pre-Olympic Tournament",
+  "International",
+  "soccer",
+  "19727",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/19727.png"
+ ],
+ "fifa.concacaf.olympicsq": [
+  "Football",
+  "Men's Olympic Qualifying Playoff",
+  "International",
+  "soccer",
+  "19831"
+ ],
+ "fifa.w.concacaf.olympicsq": [
+  "Football",
+  "Concacaf Women's Olympic Qualifying",
+  "International",
+  "soccer",
+  "5342"
+ ],
+ "fifa.world.u17": [
+  "Football",
+  "FIFA Under-17 World Cup",
+  "International",
+  "soccer",
+  "5697",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2288.png"
+ ],
+ "fifa.wworld.u17": [
+  "Football",
+  "FIFA Under-17 Women's World Cup",
+  "International",
+  "soccer",
+  "20865"
+ ],
+ "uefa.euro_u21_qual": [
+  "Football",
+  "UEFA European Under-21 Championship Qualifying",
+  "Europe",
+  "soccer",
+  "20114"
+ ],
+ "uefa.euro.u19": [
+  "Football",
+  "UEFA European Under-19 Championship",
+  "Europe",
+  "soccer",
+  "5698",
+  "http://a.espncdn.com/i/leaguelogos/soccer/500/2297.png"
+ ],
+ "fifa.friendly_u21": [
+  "Football",
+  "Under-21 International Friendly",
+  "International",
+  "soccer",
+  "20132"
+ ],
+ "ger.2.promotion.relegation": [
+  "Football",
+  "German Bundesliga 2. Promotion/Relegation Playoffs",
+  "Germany",
+  "soccer",
+  "19871"
+ ],
+ "eng.trophy": [
+  "Football",
+  "English EFL Trophy",
+  "England",
+  "soccer",
+  "18481",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/42.png"
+ ],
+ "eng.3": [
+  "Football",
+  "English League One",
+  "England",
+  "soccer",
+  "3915",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/25.png"
+ ],
+ "eng.4": [
+  "Football",
+  "English League Two",
+  "England",
+  "soccer",
+  "3916",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/26.png"
+ ],
+ "eng.5": [
+  "Football",
+  "English National League",
+  "England",
+  "soccer",
+  "3917"
+ ],
+ "eng.fa_qual": [
+  "Football",
+  "English FA Cup Qualifying",
+  "England",
+  "soccer",
+  "23480"
+ ],
+ "sco.1.promotion.relegation": [
+  "Football",
+  "Scottish Premiership Promotion/Relegation Playoffs",
+  "Scotland",
+  "soccer",
+  "20133"
+ ],
+ "sco.2": [
+  "Football",
+  "Scottish Championship",
+  "Scotland",
+  "soccer",
+  "3940"
+ ],
+ "sco.2.promotion.relegation": [
+  "Football",
+  "Scottish Championship Promotion/Relegation Playoffs",
+  "Scotland",
+  "soccer",
+  "20134"
+ ],
+ "sco.challenge": [
+  "Football",
+  "Scottish League Challenge Cup",
+  "Scotland",
+  "soccer",
+  "5331"
+ ],
+ "sco.tennents_qual": [
+  "Football",
+  "Scottish Cup Qualifying",
+  "Scotland",
+  "soccer",
+  "24457"
+ ],
+ "ned.playoff.relegation": [
+  "Football",
+  "Dutch Eredivisie Promotion/Relegation Playoffs",
+  "Netherlands",
+  "soccer",
+  "8305"
+ ],
+ "ned.2": [
+  "Football",
+  "Dutch Keuken Kampioen Divisie",
+  "Netherlands",
+  "soccer",
+  "3933",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/105.png"
+ ],
+ "ned.3.promotion.relegation": [
+  "Football",
+  "Dutch Tweede Divisie Promotion/Relegation Playoffs",
+  "Netherlands",
+  "soccer",
+  "20798"
+ ],
+ "ned.w.knvb_cup": [
+  "Football",
+  "Dutch KNVB Beker Vrouwen",
+  "Netherlands",
+  "soccer",
+  "20115"
+ ],
+ "ned.w.1": [
+  "Football",
+  "Dutch Vrouwen Eredivisie",
+  "Netherlands",
+  "soccer",
+  "19945",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2453.png"
+ ],
+ "swe.1": [
+  "Football",
+  "Swedish Allsvenskan",
+  "Sweden",
+  "soccer",
+  "3945",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/16.png"
+ ],
+ "swe.1.promotion.relegation": [
+  "Football",
+  "Swedish Allsvenskan Promotion/Relegation Playoffs",
+  "Sweden",
+  "soccer",
+  "19968"
+ ],
+ "den.1": [
+  "Football",
+  "Danish Superliga",
+  "Denmark",
+  "soccer",
+  "3913"
+ ],
+ "nor.1.promotion.relegation": [
+  "Football",
+  "Norwegian Eliteserien Promotion/Relegation Playoffs",
+  "Norway",
+  "soccer",
+  "19989"
+ ],
+ "nor.1": [
+  "Football",
+  "Norwegian Eliteserien",
+  "Norway",
+  "soccer",
+  "3960"
+ ],
+ "conmebol.sudamericana": [
+  "Football",
+  "CONMEBOL Sudamericana",
+  "South America",
+  "soccer",
+  "5454",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/1208.png"
+ ],
+ "conmebol.recopa": [
+  "Football",
+  "CONMEBOL Recopa",
+  "South America",
+  "soccer",
+  "8333",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2335.png"
+ ],
+ "arg.1": [
+  "Football",
+  "Argentine Liga Profesional de Fútbol",
+  "Argentina",
+  "soccer",
+  "745",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/1.png"
+ ],
+ "arg.copa": [
+  "Football",
+  "Copa Argentina",
+  "Argentina",
+  "soccer",
+  "8107",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2320.png"
+ ],
+ "arg.copa_de_la_superliga": [
+  "Football",
+  "Argentine Copa de la Superliga",
+  "Argentina",
+  "soccer",
+  "19264",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2407.png"
+ ],
+ "arg.trofeo_de_la_campeones": [
+  "Football",
+  "Argentine Trofeo de Campeones",
+  "Argentina",
+  "soccer",
+  "19705"
+ ],
+ "arg.2": [
+  "Football",
+  "Argentine Nacional B",
+  "Argentina",
+  "soccer",
+  "3903",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2294.png"
+ ],
+ "arg.supercopa": [
+  "Football",
+  "Argentine Supercopa",
+  "Argentina",
+  "soccer",
+  "8346",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2343.png"
+ ],
+ "arg.supercopa.internacional": [
+  "Football",
+  "Argentine Supercopa Internacional",
+  "Argentina",
+  "soccer",
+  "23348"
+ ],
+ "arg.3": [
+  "Football",
+  "Argentine Primera B",
+  "Argentina",
+  "soccer",
+  "3904",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2308.png"
+ ],
+ "bra.supercopa_do_brazil": [
+  "Football",
+  "Brazilian Supercopa Rei",
+  "Brazil",
+  "soccer",
+  "19721"
+ ],
+ "bra.1": [
+  "Football",
+  "Brazilian Serie A",
+  "Brazil",
+  "soccer",
+  "630",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/85.png"
+ ],
+ "bra.2": [
+  "Football",
+  "Brazilian Serie B",
+  "Brazil",
+  "soccer",
+  "4007",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2299.png"
+ ],
+ "bra.copa_do_brazil": [
+  "Football",
+  "Copa do Brasil",
+  "Brazil",
+  "soccer",
+  "8306",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/528.png"
+ ],
+ "bra.camp.carioca": [
+  "Football",
+  "Brazilian Campeonato Carioca",
+  "Brazil",
+  "soccer",
+  "2265",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2265.png"
+ ],
+ "bra.camp.paulista": [
+  "Football",
+  "Brazilian Campeonato Paulista",
+  "Brazil",
+  "soccer",
+  "8207",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2322.png"
+ ],
+ "bra.camp.gaucho": [
+  "Football",
+  "Brazilian Campeonato Gaucho",
+  "Brazil",
+  "soccer",
+  "2272",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2272.png"
+ ],
+ "bra.camp.mineiro": [
+  "Football",
+  "Brazilian Campeonato Mineiro",
+  "Brazil",
+  "soccer",
+  "10872",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2360.png"
+ ],
+ "chi.super_cup": [
+  "Football",
+  "Chilean Supercopa",
+  "Chile",
+  "soccer",
+  "8364"
+ ],
+ "chi.1": [
+  "Football",
+  "Chilean Primera División",
+  "Chile",
+  "soccer",
+  "640",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/86.png"
+ ],
+ "chi.1.promotion.relegation": [
+  "Football",
+  "Chilean Primera División Promotion/Relegation Playoffs",
+  "Chile",
+  "soccer",
+  "20524"
+ ],
+ "chi.copa_chi": [
+  "Football",
+  "Copa Chile",
+  "Chile",
+  "soccer",
+  "8312",
+  "http://a.espncdn.com/i/leaguelogos/soccer/500/2331.png"
+ ],
+ "uru.1": [
+  "Football",
+  "Liga AUF Uruguaya",
+  "Uruguay",
+  "soccer",
+  "680",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/1592.png"
+ ],
+ "uru.2": [
+  "Football",
+  "Segunda División de Uruguay",
+  "Uruguay",
+  "soccer",
+  "3948"
+ ],
+ "col.superliga": [
+  "Football",
+  "Colombian Superliga",
+  "Colombia",
+  "soccer",
+  "19112",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/2405.png"
+ ],
+ "col.1": [
+  "Football",
+  "Colombian Primera A",
+  "Colombia",
+  "soccer",
+  "650",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/1543.png"
+ ],
+ "col.copa": [
+  "Football",
+  "Copa Colombia",
+  "Colombia",
+  "soccer",
+  "8313",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2332.png"
+ ],
+ "per.1": [
+  "Football",
+  "Peruvian Liga 1",
+  "Peru",
+  "soccer",
+  "670",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/1813.png"
+ ],
+ "par.1": [
+  "Football",
+  "Paraguayan Primera División",
+  "Paraguay",
+  "soccer",
+  "3934",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/1892.png"
+ ],
+ "par.1.supercopa": [
+  "Football",
+  "Paraguayan Supercopa",
+  "Paraguay",
+  "soccer",
+  "20526"
+ ],
+ "ecu.1": [
+  "Football",
+  "LigaPro Ecuador",
+  "Ecuador",
+  "soccer",
+  "660",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/1944.png"
+ ],
+ "ven.1": [
+  "Football",
+  "Venezuelan Primera División",
+  "Venezuela",
+  "soccer",
+  "3949",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/1947.png"
+ ],
+ "bol.ply.rel": [
+  "Football",
+  "Bolivian Liga Profesional Promotion/Relegation Playoffs",
+  "Bolivia",
+  "soccer",
+  "20525"
+ ],
+ "bol.copa": [
+  "Football",
+  "Copa Bolivia",
+  "Bolivia",
+  "soccer",
+  "23284"
+ ],
+ "bol.1": [
+  "Football",
+  "Bolivian Liga Profesional",
+  "Bolivia",
+  "soccer",
+  "620",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/1949.png"
+ ],
+ "jpn.1": [
+  "Football",
+  "Japanese J.League",
+  "Japan",
+  "soccer",
+  "750",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2199.png"
+ ],
+ "mex.campeon": [
+  "Football",
+  "Mexican Campeon de Campeones",
+  "Mexico",
+  "soccer",
+  "17893"
+ ],
+ "concacaf.central.american.cup": [
+  "Football",
+  "Concacaf Central American Cup",
+  "North & Central America",
+  "soccer",
+  "22947"
+ ],
+ "concacaf.champions_cup": [
+  "Football",
+  "CONCACAF Champions Cup",
+  "North & Central America",
+  "soccer",
+  "5692"
+ ],
+ "concacaf.u23": [
+  "Football",
+  "CONCACAF U23 Tournament",
+  "North & Central America",
+  "soccer",
+  "3911"
+ ],
+ "hon.1": [
+  "Football",
+  "Honduran Liga Nacional",
+  "International",
+  "soccer",
+  "3929",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2247.png"
+ ],
+ "crc.1": [
+  "Football",
+  "Costa Rican Primera Division",
+  "Costa Rica",
+  "soccer",
+  "4005",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2245.png"
+ ],
+ "gua.1": [
+  "Football",
+  "Guatemalan Liga Nacional",
+  "Guatemala",
+  "soccer",
+  "3928",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2248.png"
+ ],
+ "slv.1": [
+  "Football",
+  "Salvadoran Primera Division",
+  "El Salvador",
+  "soccer",
+  "3943",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2244.png"
+ ],
+ "fifa.intercontinental.cup": [
+  "Football",
+  "Intercontinental Cup (India)",
+  "International",
+  "soccer",
+  "782"
+ ],
+ "afc.saff.championship": [
+  "Football",
+  "SAFF Championship",
+  "Asia",
+  "soccer",
+  "18914"
+ ],
+ "chn.1.promotion.relegation": [
+  "Football",
+  "Chinese Super League Promotion/Relegation Playoffs",
+  "China",
+  "soccer",
+  "19948"
+ ],
+ "ind.1": [
+  "Football",
+  "Indian Super League",
+  "India",
+  "soccer",
+  "8316",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2334.png"
+ ],
+ "ind.2": [
+  "Football",
+  "Indian Football League",
+  "India",
+  "soccer",
+  "18505"
+ ],
+ "global.gulf_cup": [
+  "Football",
+  "Arabian Gulf Cup",
+  "International",
+  "soccer",
+  "23107"
+ ],
+ "caf.cosafa": [
+  "Football",
+  "COSAFA Cup",
+  "Africa",
+  "soccer",
+  "20220"
+ ],
+ "caf.champions": [
+  "Football",
+  "CAF Champions League",
+  "Africa",
+  "soccer",
+  "2391",
+  "https://a.espncdn.com/i/leaguelogos/soccer/500/2391.png"
+ ],
+ "caf.confed": [
+  "Football",
+  "CAF Confederation Cup",
+  "Africa",
+  "soccer",
+  "18000"
+ ],
+ "usa.ncaa.m.1": [
+  "Football",
+  "NCAA Men's Soccer",
+  "USA",
+  "soccer",
+  "5487",
+  "https://a.espncdn.com/combiner/i?img=/redesign/assets/img/icons/sports-soccer-solid.png"
+ ],
+ "usa.ncaa.w.1": [
+  "Football",
+  "NCAA Women's Soccer",
+  "USA",
+  "soccer",
+  "5499",
+  "https://a.espncdn.com/combiner/i?img=/redesign/assets/img/icons/sports-soccer-solid.png"
  ],
  "nba": [
   "Basketball",

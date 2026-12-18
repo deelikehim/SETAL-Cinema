@@ -147,6 +147,26 @@ function cineKeys(env){
   return [...new Set(names.map(name=>env[name]).filter(v=>typeof v==='string')
     .map(v=>v.trim()).filter(Boolean))];
 }
+const lastSample=new Map();
+async function recordProvider(env,key,status){
+  if(!env.DB)return;
+  const now=Date.now(),prev=lastSample.get(key);
+  if(prev?.status===status&&now-prev.at<120000)return;
+  try{
+    await initAuth(env.DB);
+    await env.DB.prepare('INSERT INTO sc_provider_health(fingerprint,status,checked) VALUES(?,?,?) ON CONFLICT(fingerprint) DO UPDATE SET status=excluded.status,checked=excluded.checked WHERE excluded.checked>=checked').bind(await digest(key),status,now).run();
+    lastSample.set(key,{status,at:now});
+  }catch{/* Monitoring must never interrupt a stream. */}
+}
+async function providerHealth(env){
+  const {results}=await env.DB.prepare('SELECT fingerprint,status,checked FROM sc_provider_health').all();
+  const labels=key=>Object.getOwnPropertyNames(env).find(k=>/^CINEBASE_API_KEY(?:_[1-9]\d*)?$/.test(k)&&typeof env[k]==='string'&&env[k].trim()===key);
+  return Promise.all(cineKeys(env).map(async(key,i)=>{
+    const fingerprint=await digest(key);
+    const row=results.find(r=>r.fingerprint===fingerprint);
+    return {name:labels(key)||'Key '+(i+1),status:row?.status,checked:row?.checked};
+  }));
+}
 async function cineFetch(env,target,session,init,timeout){
   const keys=cineKeys(env);
   if(!keys.length)return new Response(null,{status:503});
@@ -179,11 +199,13 @@ async function cineFetch(env,target,session,init,timeout){
       status=res.status;
       // Preserve content restrictions, account billing limits and range errors.
       if(![401,408,500,502,503,504].includes(status)||res.headers.has('Retry-After')){
+        await recordProvider(env,key,status);
         cineHealth.delete(key);
         return res;
       }
       await res.body?.cancel().catch(()=>{});
     }
+    await recordProvider(env,key,status);
     cineHealth.set(key,{status,until:Date.now()+(status===401?300000:12000)});
   }
   return new Response(null,{status});
@@ -263,6 +285,8 @@ async function mediaExtras(url,env){
   }catch{return fileError('The provider could not return this information.',502)}
 }
 
+// Keep title metadata briefly in this worker only. Media and credentials are never cached here.
+const cineMetadata=new Map();
 async function cinebase(url,request,env){
   const q=url.searchParams, slug=q.get('detailPath')||'';
   const season=Number(q.get('season')||0),episode=Number(q.get('episode')||0);
@@ -272,10 +296,18 @@ async function cinebase(url,request,env){
     const details=new URL(season?'api/tv':'api/movie',base);
     details.searchParams.set('id',slug);
     if(season){details.searchParams.set('season',season);details.searchParams.set('episode',episode)}
-    const metadata=await fetch(details,{signal:AbortSignal.timeout(20000)});
-    if(!metadata.ok)return fileError('CineBase could not load this title.',502);
-    const data=await metadata.json();
-    if(data.error||data.detailPath&&data.detailPath!==slug)return fileError('CineBase could not resolve this title.',404);
+    const cached=cineMetadata.get(details.href);
+    let data=cached?.until>Date.now()?cached.data:null;
+    if(!data){
+      const metadata=await fetch(details,{signal:AbortSignal.timeout(20000)});
+      if(!metadata.ok)return fileError('CineBase could not load this title.',502);
+      data=await metadata.json();
+      if(data.error||data.detailPath&&data.detailPath!==slug)return fileError('CineBase could not resolve this title.',404);
+      if(data.qualities?.length||data.best_free?.url){
+        if(cineMetadata.size>=48)cineMetadata.delete(cineMetadata.keys().next().value);
+        cineMetadata.set(details.href,{data,until:Date.now()+30000});
+      }
+    }
     const qualities=new Map(),sizesMB={};
     for(const item of [...(data.qualities||[]),data.best_free]){
       if(!item||item.vipLocked||!/^https:\/\//i.test(item.url||''))continue;
@@ -291,7 +323,9 @@ async function cinebase(url,request,env){
         .map(row=>({season:Number(row.season),episodes:Number(row.maxEp)}))
         .filter(row=>Number.isSafeInteger(row.season)&&row.season>0&&Number.isSafeInteger(row.episodes)&&row.episodes>0)
         .sort((a,b)=>a.season-b.season);
-      return Response.json({qualities:[...qualities.keys()],sizesMB,seasons});
+      const start=Number(data.intro?.start??data.intro_start),end=Number(data.intro?.end??data.intro_end);
+      const intro=start>=0&&end>start&&end-start<=600?{start,end}:undefined;
+      return Response.json({qualities:[...qualities.keys()],sizesMB,seasons,intro});
     }
     const raw=qualities.get(q.get('quality'));
     if(!raw)return fileError('This quality is unavailable.',404);
@@ -306,6 +340,7 @@ async function cinebase(url,request,env){
     const media=await cineFetch(env,target,session,{method:request.method,headers,signal:request.signal,redirect:'follow'},15000);
     if(!media.ok||! /^(video\/|application\/(octet-stream|mp4|force-download|x-download))/i.test(media.headers.get('Content-Type')||'')){
       await media.body?.cancel();
+      cineMetadata.delete(details.href);
       return fileError(media.status===402?'CineBase streaming credit is exhausted.':media.status===401||media.status===403?'CineBase denied access to this file.':'CineBase could not deliver this video.',media.ok?502:media.status);
     }
     const out=new Headers({'Cache-Control':'private, no-store','Content-Type':'video/mp4','Content-Disposition':downloading?'attachment; filename="'+slug+(season?'-S'+season+'E'+episode:'')+'.mp4"':'inline'});
@@ -323,10 +358,19 @@ function cookie(key,value,age){return key+'='+value+'; Path=/; HttpOnly; Secure;
 let authSchema;
 async function initAuth(db){
   if(!authSchema)authSchema=db.batch([
+    'CREATE TABLE IF NOT EXISTS sc_provider_health(fingerprint TEXT PRIMARY KEY,status INTEGER,checked INTEGER)',
     'CREATE TABLE IF NOT EXISTS sc_login_accounts (id TEXT PRIMARY KEY,name TEXT NOT NULL,email TEXT NOT NULL,method TEXT NOT NULL,login TEXT NOT NULL,salt TEXT,hash TEXT,UNIQUE(method,login))',
+    'CREATE TABLE IF NOT EXISTS sc_disabled(account TEXT PRIMARY KEY,changed_by TEXT,changed_at INTEGER)',
     "CREATE TABLE IF NOT EXISTS sc_memberships (account TEXT PRIMARY KEY,plan TEXT NOT NULL CHECK(plan IN ('Free','Pro')),changed_by TEXT NOT NULL,changed_at INTEGER NOT NULL)",
     "CREATE TABLE IF NOT EXISTS sc_notices (account TEXT NOT NULL,kind TEXT NOT NULL,seen INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(account,kind))",
     "CREATE TRIGGER IF NOT EXISTS sc_welcome AFTER INSERT ON sc_login_accounts BEGIN INSERT OR IGNORE INTO sc_notices(account,kind) VALUES(NEW.id,'welcome'); END",
+    'CREATE TABLE IF NOT EXISTS sc_taste(owner TEXT PRIMARY KEY,genres TEXT)',
+    'CREATE TABLE IF NOT EXISTS sc_resume_alert(owner TEXT,film TEXT,slot INTEGER,PRIMARY KEY(owner,film))',
+    'CREATE TABLE IF NOT EXISTS sc_picks(owner TEXT,slot INTEGER,film TEXT,title TEXT,PRIMARY KEY(owner,slot),UNIQUE(owner,title))',
+    'CREATE TABLE IF NOT EXISTS sc_release_read(owner TEXT PRIMARY KEY,latest INTEGER NOT NULL)',
+    'CREATE TABLE IF NOT EXISTS sc_vapid(id INTEGER PRIMARY KEY,pub TEXT,secret TEXT)',
+    'CREATE TABLE IF NOT EXISTS sc_push(endpoint TEXT PRIMARY KEY,origin TEXT,owner TEXT,sent INTEGER,retry INTEGER)',
+    'CREATE INDEX IF NOT EXISTS sc_push_pending ON sc_push(origin,sent,retry)',
     'CREATE TABLE IF NOT EXISTS sc_pin(owner TEXT PRIMARY KEY,salt TEXT,hash TEXT)',
     'CREATE TABLE IF NOT EXISTS sc_pin_access(owner TEXT,token TEXT,expires INTEGER,PRIMARY KEY(owner,token))',
     'CREATE TABLE IF NOT EXISTS sc_follow(owner TEXT,slug TEXT,title TEXT,latest INTEGER DEFAULT 0,checked INTEGER DEFAULT 0,unread INTEGER DEFAULT 0,announced INTEGER DEFAULT 0,PRIMARY KEY(owner,slug))',
@@ -347,7 +391,7 @@ async function sessionIdentity(request,env){
   const token=sessionToken(request);
   if(!/^[a-f0-9]{64}$/.test(token))return null;
   await initAuth(env.DB);
-  return env.DB.prepare('SELECT COALESCE(l.owner,a.id) AS id,a.id AS accountId,a.email,a.name FROM sc_login_sessions s JOIN sc_login_accounts a ON a.id=s.owner LEFT JOIN sc_owner_links l ON l.account=a.id WHERE s.token=? AND s.expires>?').bind(await digest(token),Date.now()).first();
+  return env.DB.prepare('SELECT COALESCE(l.owner,a.id) AS id,a.id AS accountId,a.email,a.name FROM sc_login_sessions s JOIN sc_login_accounts a ON a.id=s.owner LEFT JOIN sc_owner_links l ON l.account=a.id WHERE s.token=? AND s.expires>? AND NOT EXISTS(SELECT 1 FROM sc_disabled WHERE account=a.id)').bind(await digest(token),Date.now()).first();
 }
 async function passwordHash(password,salt){
   const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);
@@ -355,6 +399,7 @@ async function passwordHash(password,salt){
 }
 function authJson(data,status=200){return Response.json(data,{status,headers:{'Cache-Control':'no-store'}})}
 async function issueSession(request,db,account){
+  if(await db.prepare('SELECT 1 FROM sc_disabled WHERE account=?').bind(account.id).first())return authJson({error:'This account has been disabled. Contact support.'},403);
   const token=randomToken(),now=Date.now(),age=30*86400;
   await db.batch([db.prepare('DELETE FROM sc_login_sessions WHERE expires<=? OR token=?').bind(now,await digest(sessionToken(request))),db.prepare('INSERT INTO sc_login_sessions VALUES(?,?,?)').bind(await digest(token),account.id,now+age*1000)]);
   const proof=cookieValue(request,'__Host-sc-claim');
@@ -427,7 +472,7 @@ async function authRoute(request,env,path){
       if(!known&&await signupBudget(db,signupAddress(request),'create',5,3600000))return back(false);
       await db.prepare("INSERT INTO sc_login_accounts(id,name,email,method,login) VALUES(?,?,?,'google',?) ON CONFLICT(method,login) DO UPDATE SET name=excluded.name,email=excluded.email").bind(crypto.randomUUID(),String(user.name||user.email).slice(0,80),user.email,user.sub).run();
       const account=await db.prepare("SELECT id FROM sc_login_accounts WHERE method='google' AND login=?").bind(user.sub).first();
-      const session=await issueSession(request,db,account),res=back(true);res.headers.append('Set-Cookie',session.headers.get('Set-Cookie'));return res;
+      const session=await issueSession(request,db,account),res=back(true);if(!session.ok)return back(false);res.headers.append('Set-Cookie',session.headers.get('Set-Cookie'));return res;
     }
     if(request.method!=='POST'||request.headers.get('Origin')!==url.origin)return authJson({},403);
     if(path==='logout'){
@@ -506,18 +551,33 @@ async function accountSupport(request,env,url){
     return authJson({ok:true});
   }
   if(url.pathname!=='/api/manage'||!isManager(user,env))return authJson({},403);
+  if(request.method==='GET'&&url.searchParams.has('health'))return authJson({keys:await providerHealth(env)});
   if(request.method==='GET'){
-    const email=(url.searchParams.get('email')||'').trim();
+    const query=(url.searchParams.get('q')||url.searchParams.get('email')||'').trim();
     const after=url.searchParams.get('after')||'';
     const [totals,rows]=await db.batch([
       db.prepare('SELECT (SELECT COUNT(*) FROM sc_login_accounts) AS registered, COUNT(DISTINCT account) AS active,COUNT(CASE WHEN account IS NULL THEN 1 END) AS guests FROM sc_presence WHERE seen>=?').bind(Date.now()-300000),
-      db.prepare("SELECT a.id,a.email,a.name,a.method,COALESCE(m.plan,'Free') AS plan FROM sc_login_accounts a LEFT JOIN sc_memberships m ON m.account=a.id WHERE a.id>? AND (?='' OR lower(a.email)=lower(?)) ORDER BY a.id LIMIT 26").bind(after,email,email)
+      db.prepare("SELECT a.id,a.email,a.name,a.method,d.account IS NOT NULL AS disabled,COALESCE(m.plan,'Free') AS plan FROM sc_login_accounts a LEFT JOIN sc_memberships m ON m.account=a.id LEFT JOIN sc_disabled d ON d.account=a.id WHERE a.id>? AND (?='' OR a.id=? COLLATE NOCASE OR a.email=? COLLATE NOCASE) ORDER BY a.id LIMIT 26").bind(after,query,query,query)
     ]);
     const accounts=rows.results.slice(0,25);
     return authJson({accounts,totals:totals.results[0],next:rows.results.length>25?accounts[24].id:null});
   }
   if(!post)return authJson({},405);
   const input=await request.json().catch(()=>null);
+  if(typeof input?.account==='string'&&typeof input.disabled==='boolean'){
+    const id=input.account;
+    if(id===user.accountId)return authJson({error:'You cannot disable your own manager account.'},403);
+    if(!await db.prepare('SELECT 1 FROM sc_login_accounts WHERE id=?').bind(id).first())return authJson({error:'Account not found.'},404);
+    if(input.disabled){
+      await db.batch([
+        db.prepare('INSERT OR REPLACE INTO sc_disabled VALUES(?,?,?)').bind(id,user.accountId,Date.now()),
+        db.prepare('DELETE FROM sc_login_sessions WHERE owner=?').bind(id),
+        db.prepare('DELETE FROM sc_signin_links WHERE account=?').bind(id),
+        db.prepare('DELETE FROM sc_presence WHERE account=?').bind(id)
+      ]);
+    }else await db.prepare('DELETE FROM sc_disabled WHERE account=?').bind(id).run();
+    return authJson({ok:true,disabled:input.disabled});
+  }
   if(!input||typeof input.account!=='string'||!['Free','Pro'].includes(input.plan))return authJson({error:'Choose an account and plan.'},400);
   const result=await db.prepare('INSERT INTO sc_memberships(account,plan,changed_by,changed_at) SELECT id,?,?,? FROM sc_login_accounts WHERE id=? ON CONFLICT(account) DO UPDATE SET plan=excluded.plan,changed_by=excluded.changed_by,changed_at=excluded.changed_at').bind(input.plan,user.accountId,Date.now(),input.account).run();
   return authJson({ok:!!result.meta.changes},result.meta.changes?200:404);
@@ -570,6 +630,31 @@ async function profileFeatures(request,env,owner,profileId,active){
   if(!action)return null;
   if(!post)return authJson({},405);
   const body=await request.json();
+  if(action==='picks')return authJson(active.isKids?{picks:[]}:await recommendations(db,owner));
+  if(action==='taste'&&!active.isKids){
+    if(!Array.isArray(body.genres)||body.genres.length>20||body.genres.some(g=>typeof g!=='string'||!/^[-a-zA-Z ]{1,30}$/.test(g)))return authJson({},400);
+    await db.prepare('INSERT OR REPLACE INTO sc_taste VALUES(?,?)').bind(owner,JSON.stringify([...new Set(body.genres)])).run();
+    return authJson(await recommendations(db,owner));
+  }
+  if(action==='release-seen'){
+    const latest=Number(body.latest);
+    if(!Number.isSafeInteger(latest)||latest<1||latest>Date.now())return authJson({},400);
+    await db.prepare('INSERT INTO sc_release_read VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET latest=max(latest,excluded.latest)').bind(owner,latest).run();
+    return authJson({ok:true});
+  }
+  if(action==='release-key'&&!active.isKids)return authJson({publicKey:(await pushKeys(db)).pub});
+  if(action==='release-unsubscribe'){
+    if(!pushTarget(body.endpoint))return authJson({},400);
+    await db.prepare('DELETE FROM sc_push WHERE owner=? AND endpoint=?').bind(owner,body.endpoint).run();
+    return authJson({ok:true});
+  }
+  if(action==='release-subscribe'&&!active.isKids){
+    if(!pushTarget(body.endpoint))return authJson({},400);
+    const count=await db.prepare('SELECT count(*) AS n FROM sc_push WHERE owner=?').bind(owner).first();
+    if(count.n>=12)return authJson({},429);
+    await db.prepare('INSERT OR REPLACE INTO sc_push VALUES(?,?,?,?,0)').bind(body.endpoint,url.origin,owner,dispatchSlot(Date.now())).run();
+    return authJson({ok:true});
+  }
   if(action==='pin'){
     if(lock && (typeof body.old!=='string'||await passwordHash(body.old,lock.salt)!==lock.hash))return authJson({error:'Current PIN is incorrect.'},403);
     if(typeof body.pin!=='string'||(body.pin && !/^\d{4,8}$/.test(body.pin)))return authJson({error:'Choose a 4–8 digit PIN.'},400);
@@ -643,8 +728,10 @@ async function viewerLibrary(request,env){
       const profile=await env.DB.prepare('SELECT photo FROM viewer_profile WHERE owner=?').bind(owner).first();
       const profiles=await env.DB.prepare("SELECT id,name,avatar FROM cinema_profiles WHERE account=? ORDER BY (id='main') DESC,rowid").bind(account).all();
       const membership=await env.DB.prepare('SELECT plan FROM sc_memberships WHERE account=?').bind(identity.accountId).first();
+      const personal=active.isKids?{picks:[]}:await recommendations(env.DB,owner);
+      const releaseSeen=(await env.DB.prepare('SELECT latest FROM sc_release_read WHERE owner=?').bind(owner).first())?.latest||0;
       const notices=await env.DB.prepare('SELECT kind,seen FROM sc_notices WHERE account=?').bind(identity.accountId).all();
-      return reply({signedIn:true,accountId:identity.accountId,kidsTitles:active.isKids?[...kidsTitles().keys()]:undefined,canManage:!active.isKids&&isManager(identity,env),plan:membership?.plan||'Free',notices:notices.results,follows:follows.filter(row=>!active.isKids||kidsSeries(row.slug)),active,profiles:profiles.results,photo:profile?.photo||null,email:identity.email,name:identity.name,entries:results.map(row=>({...row,item:JSON.parse(row.item)})).filter(row=>!active.isKids||kidsTitles().has(String(row.item.catalogKey||row.item.subjectId)))});
+      return reply({signedIn:true,...personal,releaseSeen,accountId:identity.accountId,kidsTitles:active.isKids?[...kidsTitles().keys()]:undefined,canManage:!active.isKids&&isManager(identity,env),plan:membership?.plan||'Free',notices:notices.results,follows:follows.filter(row=>!active.isKids||kidsSeries(row.slug)),active,profiles:profiles.results,photo:profile?.photo||null,email:identity.email,name:identity.name,entries:results.map(row=>({...row,item:JSON.parse(row.item)})).filter(row=>!active.isKids||kidsTitles().has(String(row.item.catalogKey||row.item.subjectId)))});
     }
     if(request.method!=='POST')return reply({},405);
     if(request.headers.get('Origin')!==new URL(request.url).origin)return reply({},403);
@@ -661,6 +748,10 @@ async function viewerLibrary(request,env){
           env.DB.prepare('DELETE FROM sc_pin WHERE owner=?').bind(owner),
           env.DB.prepare('DELETE FROM sc_pin_access WHERE owner=?').bind(owner),
           env.DB.prepare('DELETE FROM sc_follow WHERE owner=?').bind(owner),
+          env.DB.prepare('DELETE FROM sc_push WHERE owner=?').bind(owner),
+          env.DB.prepare('DELETE FROM sc_taste WHERE owner=?').bind(owner),
+          env.DB.prepare('DELETE FROM sc_resume_alert WHERE owner=?').bind(owner),
+          env.DB.prepare('DELETE FROM sc_picks WHERE owner=?').bind(owner),
           env.DB.prepare('DELETE FROM viewer_library WHERE owner=?').bind(owner),
           env.DB.prepare('DELETE FROM viewer_profile WHERE owner=?').bind(owner)
         ]);
@@ -782,9 +873,230 @@ async function resolveArtwork(x,key,token,db){
   }catch(e){if(cached)return JSON.parse(cached.payload);throw e}
 }
 
+// Two distinct picks per four-day cycle, at noon and 20:00 in Lagos.
+const hour=3600000, cycle=96*hour, firstPick=Date.UTC(2026,11,16,11);
+function pickSlot(now){
+  if(now<firstPick)return 0;
+  const day=firstPick+Math.floor((now-firstPick)/cycle)*cycle;
+  return now>=day+8*hour?day+8*hour:day;
+}
+let moviePool;
+function pool(){
+  return moviePool??=Object.values(JSON.parse(pages['/catalog.json'].body)).flat().filter(x=>
+    x?.title&&+x.subjectType===1&&/^\d+$/.test(x.subjectId)&&x.cover?.url?.startsWith('https://')&&
+    !x.isAdult&&!x.adult&&!x.isPornographic&&!/\b(adult|erotica|erotic|pornography|pornographic|xxx)\b/i.test(x.genre));
+}
+function movieKey(x){
+  return x.title.toLowerCase().replace(/\s*\[(english|hindi|french|arabic|dubbed)\]$/,'').trim()+'|'+String(x.releaseDate||'').slice(0,4);
+}
+async function preferences(db,owner){
+  const row=await db.prepare('SELECT genres FROM sc_taste WHERE owner=?').bind(owner).first();
+  return JSON.parse(row?.genres||'[]');
+}
+function reminderSlot(now){
+  const today=Math.floor(now/86400000)*86400000+17*hour;
+  return now>=today?today:today-24*hour;
+}
+function dispatchSlot(now){
+  return Math.max(pickSlot(now),reminderSlot(now));
+}
+async function reminderFor(db,owner,slot){
+  if(slot<firstPick)return null;
+  const row=await db.prepare("SELECT item,updated_at FROM viewer_library WHERE owner=? AND kind='watched' AND CAST(json_extract(item,'$.subjectType') AS INTEGER)=1 ORDER BY updated_at DESC LIMIT 1").bind(owner).first();
+  if(!row||slot-row.updated_at<24*hour||slot-row.updated_at>7*24*hour)return null;
+  const x=JSON.parse(row.item),film=String(x.catalogKey||x.subjectId);
+  if(x.finished||x.resumeHidden||!(x.progress?.time>=60&&x.progress.time<x.progress.duration)||!/^\d+$/.test(film))return null;
+  await db.prepare('INSERT OR IGNORE INTO sc_resume_alert VALUES(?,?,?)').bind(owner,film,slot).run();
+  const sent=await db.prepare('SELECT slot FROM sc_resume_alert WHERE owner=? AND film=?').bind(owner,film).first();
+  return sent?.slot===slot?{film,slot,resume:true}:null;
+}
+async function recommendations(db,owner){
+  const now=Date.now(),preferred=await preferences(db,owner);
+  const picks=await picksFor(db,owner,pickSlot(now),preferred);
+  const reminder=await reminderFor(db,owner,reminderSlot(now));
+  if(reminder)picks.push(reminder);
+  return {picks:picks.sort((a,b)=>b.slot-a.slot),preferred};
+}
+function choosePick(history,previous,slot,preferred=[]){
+  const seen=new Set(), counts=new Map(),genres=x=>new Set(String(x.genre||'').toLowerCase().split(',').map(g=>g.trim()).filter(Boolean));
+  let count=0;
+  for(const x of history){
+    if(typeof x?.title!=='string'||!x.title||seen.has(movieKey(x)))continue;
+    seen.add(movieKey(x));seen.add(String(x.subjectId));
+    if(x.progress&&!x.finished&&x.progress.time<60)continue;
+    if(count>=30)continue;
+    count++;
+    for(const g of genres(x))counts.set(g,(counts.get(g)||0)+1);
+  }
+  if(count<3&&!preferred.length)return null;
+  const selected=new Set(preferred.map(g=>g.toLowerCase()));
+  function score(x){
+    let total=0;
+    for(const g of genres(x)){
+      const views=counts.get(g)||0;
+      if(selected.size){if(selected.has(g))total+=31+views}
+      else if(views>count/2)total+=views;
+    }
+    return total;
+  }
+  const cutoff=new Date(slot);cutoff.setUTCFullYear(cutoff.getUTCFullYear()-2);
+  return pool().filter(x=>Date.parse(x.releaseDate)>=+cutoff&&Date.parse(x.releaseDate)<=slot&&
+    !seen.has(String(x.subjectId))&&!seen.has(movieKey(x))&&!previous.has(movieKey(x))&&score(x)>0)
+    .sort((a,b)=>score(b)-score(a)||Date.parse(b.releaseDate)-Date.parse(a.releaseDate)||(+b.imdbRatingValue||0)-(+a.imdbRatingValue||0))[0];
+}
+async function picksFor(db,owner,slot,preferred){
+  if(!slot)return [];
+  const list=async()=> (await db.prepare('SELECT slot,film,title FROM sc_picks WHERE owner=? ORDER BY slot DESC').bind(owner).all()).results;
+  let rows=await list();
+  if(rows[0]?.slot!==slot){
+    const {results}=await db.prepare("SELECT item FROM viewer_library WHERE owner=? AND kind='watched' ORDER BY updated_at DESC").bind(owner).all();
+    const pick=choosePick(results.map(r=>JSON.parse(r.item)),new Set(rows.map(x=>x.title)),slot,preferred||await preferences(db,owner));
+    if(pick){
+      await db.prepare('INSERT OR IGNORE INTO sc_picks VALUES(?,?,?,?)').bind(owner,slot,String(pick.subjectId),movieKey(pick)).run();
+      rows=await list();
+    }
+  }
+  const start=slot-(slot-firstPick)%cycle;
+  const choices=preferred||await preferences(db,owner);
+  return rows.filter(row=>row.slot>=start&&row.slot<=slot&&(!choices.length||pool().some(x=>String(x.subjectId)===row.film&&String(x.genre).split(',').some(g=>choices.includes(g.trim())))));
+}
+function push64(bytes){
+  return btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+}
+async function pushKeys(db){
+  let row=await db.prepare('SELECT * FROM sc_vapid WHERE id=1').first();
+  if(!row){
+    const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+    const pub=push64(await crypto.subtle.exportKey('raw',pair.publicKey));
+    const priv=JSON.stringify(await crypto.subtle.exportKey('jwk',pair.privateKey));
+    await db.prepare('INSERT OR IGNORE INTO sc_vapid VALUES(1,?,?)').bind(pub,priv).run();
+    row=await db.prepare('SELECT * FROM sc_vapid WHERE id=1').first();
+  }
+  return row;
+}
+function pushTarget(endpoint){
+  try{
+    const u=new URL(endpoint);
+    if(u.protocol!=='https:'||u.port||u.username||u.password||u.hash||u.href.length>2048)return false;
+    return (u.hostname==='fcm.googleapis.com'&&/^\/(fcm|wp)\//.test(u.pathname))||
+      (u.hostname==='updates.push.services.mozilla.com'&&u.pathname.startsWith('/wpush/'))||
+      (u.hostname==='web.push.apple.com'&&u.pathname.length>10)||
+      (/^[a-z0-9-]+\.notify\.windows\.com$/.test(u.hostname)&&u.pathname.startsWith('/w/'));
+  }catch{return false}
+}
+async function sendDigest(db,origin){
+  const batch=dispatchSlot(Date.now());
+  if(!batch||Date.now()-batch>=2*hour)return 0;
+  await initAuth(db);
+  const now=Date.now();
+  const {results}=await db.prepare("UPDATE sc_push SET retry=? WHERE endpoint IN (SELECT endpoint FROM sc_push p WHERE origin=? AND sent<? AND retry<? AND NOT EXISTS (SELECT 1 FROM sc_disabled d LEFT JOIN sc_owner_links l ON l.account=d.account WHERE COALESCE(l.owner,d.account)=CASE WHEN json_valid(p.owner) THEN json_extract(p.owner,'$[1]') ELSE p.owner END) LIMIT 6) RETURNING endpoint,owner").bind(now+300000,origin,batch,now).all();
+  if(!results.length)return 0;
+  const keys=await pushKeys(db);
+  const privateKey=await crypto.subtle.importKey('jwk',JSON.parse(keys.secret),{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
+  const encode=x=>new TextEncoder().encode(x);
+  const part=x=>push64(encode(JSON.stringify(x)));
+  await Promise.allSettled(results.map(async({endpoint,owner})=>{
+    const picks=batch===reminderSlot(batch)?[await reminderFor(db,owner,batch)]:await picksFor(db,owner,batch);
+    const pick=picks[0];
+    const started=pick&&!pick.resume&&await db.prepare("SELECT 1 FROM viewer_library WHERE owner=? AND kind='watched' AND json_extract(item,'$.subjectId')=? LIMIT 1").bind(owner,pick.film).first();
+    if(pick?.slot!==batch||started){
+      await db.prepare('UPDATE sc_push SET sent=?,retry=0 WHERE endpoint=? AND owner=?').bind(batch,endpoint,owner).run();
+      return;
+    }
+    if(!pushTarget(endpoint))return;
+    const jwt=part({typ:'JWT',alg:'ES256'})+'.'+part({aud:new URL(endpoint).origin,sub:origin+'/',exp:Math.floor(now/1000)+3600});
+    const signature=push64(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},privateKey,encode(jwt)));
+    const response=await fetch(endpoint,{method:'POST',redirect:'error',signal:AbortSignal.timeout(8000),headers:{
+      TTL:String(Math.max(1,Math.floor((batch+2*hour-Date.now())/1000))),Topic:'setal-releases',Authorization:'vapid t='+jwt+'.'+signature+', k='+keys.pub
+    }});
+    await response.body?.cancel();
+    if(response.ok)await db.prepare('UPDATE sc_push SET sent=?,retry=0 WHERE endpoint=? AND sent<?').bind(batch,endpoint,batch).run();
+    else if([404,410].includes(response.status))await db.prepare('DELETE FROM sc_push WHERE endpoint=?').bind(endpoint).run();
+  }));
+  return results.length;
+}
+
+// Only read announced US opening dates and film names, never render remote HTML.
+function openingDates(html,year){
+  const months='January February March April May June July August September October November December'.split(' ');
+  const rows=[];
+  for(const table of html.split(/<table\b/i).slice(1)){
+    if(!/Opening<\/th>/i.test(table.slice(0,600)))continue;
+    let month,day;
+    for(const tr of table.split('</table>')[0].split(/<tr\b/i)){
+      const name=tr.match(/aria-label="([A-Za-z]+)"/)?.[1];
+      if(months.includes(name)){month=months.indexOf(name)+1;day=null}
+      const n=tr.match(/<td[^>]*>\s*<b[^>]*>(\d{1,2})<\/b>/)?.[1];
+      if(n)day=Number(n);
+      const t=tr.match(/<td[^>]*>\s*<i[^>]*>(.*?)<\/i>/)?.[1];
+      if(!month||!day||!t)continue;
+      const date=year+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0');
+      const title=t.replace(/<[^>]+>/g,'').replaceAll('&amp;','&').replaceAll('&#39;',"'").replaceAll('&quot;','"').trim();
+      if(title&&title.length<125&&day<=31&&new Date(date).toISOString().startsWith(date))rows.push({title,date});
+    }
+  }
+  return rows;
+}
+let premieres;
+async function upcomingMovies(env){
+  const today=new Date(Date.now()+3600000).toISOString().slice(0,10);
+  if(premieres?.until>Date.now()&&premieres.date===today)return authJson(premieres.payload);
+  const films=Object.values(JSON.parse(pages['/catalog.json'].body)).flat()
+    .filter(x=>Number(x?.subjectType)===1&&x.releaseDate>today&&!x.adult)
+    .map(x=>({title:x.title,date:x.releaseDate,image:x.cover?.url}));
+  let unavailable=false;
+  if(env.TMDB_READ_TOKEN){
+    try{
+      const url=new URL('https://api.themoviedb.org/3/discover/movie');
+      const end=new Date(Date.parse(today)+90*86400000).toISOString().slice(0,10);
+      url.search=new URLSearchParams({'primary_release_date.gte':today,'primary_release_date.lte':end,include_adult:false,sort_by:'popularity.desc'});
+      const r=await fetch(url,{headers:{Authorization:'Bearer '+env.TMDB_READ_TOKEN.trim()},signal:AbortSignal.timeout(5000),redirect:'error'});
+      if(!r.ok)throw Error();
+      for(const f of (await r.json()).results)if(!f.adult&&f.title&&f.release_date>today)
+        films.push({title:f.title,date:f.release_date,image:f.poster_path?'https://image.tmdb.org/t/p/w185'+f.poster_path:''});
+    }catch{unavailable=true}
+  }
+  if(!films.length){
+    const year=Number(today.slice(0,4));
+    const years=Number(today.slice(5,7))>=10?[year,year+1]:[year];
+    const lists=await Promise.all(years.map(async y=>{
+      try{
+        const r=await fetch('https://en.wikipedia.org/wiki/List_of_American_films_of_'+y,{headers:{'User-Agent':'SCinema/1.0 (+https://www.scinema.cv)'},signal:AbortSignal.timeout(5500),cf:{cacheTtl:86400,cacheEverything:true}});
+        if(r.ok)return openingDates(await r.text(),y);
+      }catch{}
+      return [];
+    }));
+    films.push(...lists.flat().filter(x=>x.date>today));
+    unavailable=!films.length;
+  }
+  const items=[...new Map(films.map(f=>[f.title+'|'+f.date,f])).values()].sort((a,b)=>a.date.localeCompare(b.date)).slice(0,40);
+  const payload={items,unavailable};
+  premieres={date:today,payload,until:Date.now()+(unavailable?60000:3600000)};
+  return authJson(payload);
+}
 export default {
-  async fetch(request,env){
+  async fetch(request,env,ctx){
     const url=new URL(request.url);
+    if(url.pathname==='/api/picks/dispatch'&&request.method==='POST'){
+      await initAuth(env.DB);
+      const processed=await sendDigest(env.DB,url.origin);
+      return authJson({processed,slot:dispatchSlot(Date.now())});
+    }
+    if(url.pathname==='/api/picks/device'&&request.method==='POST'){
+      const {endpoint}=await request.json();
+      if(!pushTarget(endpoint))return authJson({},400);
+      await initAuth(env.DB);
+      const slot=dispatchSlot(Date.now());
+      if(slot===reminderSlot(slot)){
+        const row=await env.DB.prepare('SELECT film FROM sc_resume_alert JOIN sc_push USING(owner) WHERE endpoint=? AND origin=? AND slot=?').bind(endpoint,url.origin,slot).first();
+        const film=row&&pool().find(x=>String(x.subjectId)===row.film);
+        return authJson(row?{resume:true,title:film?.title,photo:film?.cover.url,film:row.film}:{});
+      }
+      const pick=await env.DB.prepare('SELECT film FROM sc_picks JOIN sc_push USING(owner) WHERE endpoint=? AND origin=? AND slot=?').bind(endpoint,url.origin,slot).first();
+      const x=pick&&pool().find(x=>String(x.subjectId)===pick.film);
+      return authJson(x?{title:x.title,genre:x.genre,rating:x.imdbRatingValue,photo:x.cover.url,slot}:{});
+    }
+    if(url.pathname==='/api/upcoming'&&request.method==='GET')return upcomingMovies(env);
     if(url.pathname==='/api/artwork')return artworkFor(url,env);
     if(url.pathname==='/api/presence'){
       if(request.method!=='POST'||request.headers.get('Origin')!==url.origin)return authJson({},403);
@@ -796,6 +1108,8 @@ export default {
         env.DB.prepare('DELETE FROM sc_presence WHERE seen<?').bind(now-300000),
         env.DB.prepare('INSERT OR REPLACE INTO sc_presence(tab,account,seen) VALUES(?,?,?)').bind(tab,identity?.accountId||null,now)
       ]);
+      if(ctx?.waitUntil)ctx.waitUntil(sendDigest(env.DB,url.origin));
+      else await sendDigest(env.DB,url.origin).catch(()=>{});
       return new Response(null,{status:204});
     }
     if(['/api/manage','/api/notifications'].includes(url.pathname))return accountSupport(request,env,url);

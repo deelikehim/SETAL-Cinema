@@ -77,17 +77,23 @@ function fixture(event){
   if(!contest)return null;
   return {id:event.id,date:event.date,state:event.status?.type?.state,status:event.status?.type?.shortDetail,venue:contest.venue?.fullName,teams:contest.competitors.map(t=>({id:t.team?.id,name:t.team?.displayName||t.team?.name,logo:t.team?.logo||t.team?.logos?.[0]?.href,score:t.score?.displayValue??t.score,homeAway:t.homeAway}))};
 }
+function soccerRating(player){
+  const raw=player.rating??player.athlete?.rating??(Array.isArray(player.stats)?player.stats.find(s=>/^(playerRating|matchRating|rating)$/i.test(s.name))?.value:null);
+  const n=Number(raw?.value??raw);
+  return n>0&&n<=10?n:undefined;
+}
 function matchReport(data){
   const box=data.boxscore||{};
   const event=fixture({...data.header,date:data.header.competitions[0].date,status:data.header.competitions[0].status});
-  let squads=(data.rosters||[]).map(r=>({id:r.team?.id,name:r.team?.displayName,formation:r.formation,players:(r.roster||[]).map(p=>({name:p.athlete?.displayName,short:p.athlete?.shortName,number:p.jersey,position:p.position?.abbreviation,starter:p.starter}))}));
+  let squads=(data.rosters||[]).map(r=>({id:r.team?.id,name:r.team?.displayName,formation:r.formation,players:(r.roster||[]).map(p=>({rating:soccerRating(p),motm:p.manOfTheMatch===true||p.playerOfTheMatch===true,id:p.athlete?.id,name:p.athlete?.displayName,short:p.athlete?.shortName,number:p.jersey,position:p.position?.abbreviation,starter:p.starter}))}));
   if(!squads.some(t=>t.players.length)){
     squads=(box.players||[]).map(t=>{const seen=new Set(),players=[];for(const group of t.statistics||[])for(const p of group.athletes||[]){if(!p.athlete?.id||seen.has(p.athlete.id))continue;seen.add(p.athlete.id);players.push({name:p.athlete.displayName,number:p.athlete.jersey,box:Object.fromEntries((group.labels||[]).map((k,i)=>[k,p.stats?.[i]]).filter(([k])=>["MIN","PTS","REB","AST"].includes(k))),position:p.athlete.position?.abbreviation,starter:p.starter})}return {id:t.team?.id,name:t.team?.displayName,players}});
   }
   const stats=(box.teams||[]).map(t=>({name:t.team?.shortDisplayName||t.team?.displayName,values:(t.statistics||[]).map(s=>({key:s.name,label:s.label||s.displayName||s.name,value:s.displayValue??s.value}))}));
-  const plays=(data.keyEvents||data.scoringPlays||[]).map(p=>({
+  const plays=(data.keyEvents?.length?data.keyEvents:data.scoringPlays||[]).map(p=>({
     time:p.clock?.displayValue||p.period?.displayValue,text:p.text||p.type?.text,
     type:p.type?.type,team:p.team?.id,goal:p.scoringPlay,
+    participantIds:(p.participants||[]).filter(x=>x.athlete?.displayName).map(x=>x.athlete.id),
     names:(p.participants||[]).map(x=>x.athlete?.displayName).filter(Boolean)
   })).filter(p=>p.text);
   const commentary=(data.commentary||[]).map(p=>({time:p.time?.displayValue,text:p.text})).filter(p=>p.text);
@@ -106,12 +112,46 @@ function matchReport(data){
   }).filter(v=>v.url);
   const replay=clips.find(v=>/full (game|match) replay/i.test(v.title));
   const highlight=clips.find(v=>v!==replay&&/highlights|recap/i.test(v.title))||clips.find(v=>v!==replay);
-  return {event,squads,stats,plays,commentary,table,meetings,people,highlight,replay,attendance:data.gameInfo?.attendance,officials:people.officials.map(o=>o.name),venue:data.gameInfo?.venue?.fullName||event.venue};
+  const award=data.playerOfTheMatch||data.manOfTheMatch||data.gameInfo?.playerOfTheMatch;
+  const motm=award?.athlete?.displayName||award?.displayName||award?.name||(typeof award==='string'?award:undefined);
+  return {event,motm,squads,stats,plays,commentary,table,meetings,people,highlight,replay,attendance:data.gameInfo?.attendance,officials:people.officials.map(o=>o.name),venue:data.gameInfo?.venue?.fullName||event.venue};
+}
+// ESPN groups the football board by US date. Include the preceding board
+// for overnight matches, then trim to a single Lagos calendar day.
+async function footballBoard(day,load){
+  const start=Date.parse(day+'T00:00:00+01:00');
+  const codes=new Map(Object.entries(leagueMap).filter(([,v])=>v[3]==='soccer'&&v[4]).map(([k,v])=>[String(v[4]),k]));
+  const boards=await Promise.allSettled([-1,0].map(async offset=>{
+    const date=new Date(Date.parse(day)+offset*86400000).toISOString().slice(0,10).replaceAll('-','');
+    const base='https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?';
+    const board=await load(base+'dates='+date+'&limit=1000',5000)
+      .catch(()=>load(base+'limit=1000&dates='+date,4500));
+    if(!Array.isArray(board?.events))throw Error('Missing football board');
+    return board.events;
+  }));
+  const matches=new Map();
+  let partial=false;
+  for(const board of boards){
+    if(board.status==='rejected'){partial=true;continue}
+    for(const raw of board.value){
+      const time=Date.parse(raw.date);
+      if(!(time>=start&&time<start+86400000))continue;
+      const code=codes.get(raw.uid?.match(/~l:(\d+)~/)?.[1]);
+      if(!code||!raw.id||raw.competitions?.[0]?.competitors?.length!==2){partial=true;continue}
+      const event=fixture(raw);
+      event.leagueLogo=leagueMap[code][5];
+      event.competition=code;
+      matches.set(code+'/'+event.id,event);
+    }
+  }
+  if(boards.every(b=>b.status==='rejected'))throw Error('Football unavailable');
+  return {events:[...matches.values()],partial};
 }
 async function fixturesApi(url,env){
   const league=url.searchParams.get('league'),day=url.searchParams.get('date'),id=url.searchParams.get('id');
-  if(!Object.hasOwn(leagueMap,league)||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day))||(id!==null&&!/^\d{1,16}$/.test(id)))return new Response(null,{status:400});
-  const base='https://site.api.espn.com/apis/site/v2/sports/'+leagueMap[league][3]+'/'+league+'/';
+  const combined=league==='football-all'&&id===null;
+  if((!combined&&!Object.hasOwn(leagueMap,league))||!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day))||(id!==null&&!/^\d{1,16}$/.test(id)))return new Response(null,{status:400});
+  const base='https://site.api.espn.com/apis/site/v2/sports/'+leagueMap[league]?.[3]+'/'+league+'/';
   const shift=n=>new Date(Date.parse(day)+86400000*n).toISOString().slice(0,10).replaceAll('-','');
   const upstream=id?base+'summary?event='+id:base+'scoreboard?dates='+shift(0);
   try{
@@ -119,6 +159,11 @@ async function fixturesApi(url,env){
       const response=await fetch(address,{signal:AbortSignal.timeout(timeout),cf:{cacheEverything:true,cacheTtl:60}});
       if(!response.ok)throw Error();
       return response.json();
+    }
+    if(combined){
+      const board=await footballBoard(day,load);
+      if(url.searchParams.get('scores')==='1')return Response.json({events:board.events.filter(e=>e.state==='in'||e.state==='post'&&Date.now()-Date.parse(e.date)<4*3600000).map(({id,date,state,competition,teams})=>({id,date,state,competition,teams:teams.map(({id,name,score})=>({id,name,score}))}))},{headers:{'Cache-Control':'public,max-age=45'}});
+      return Response.json(board,{headers:{'Cache-Control':board.partial?'no-store':'public, max-age=45'}});
     }
     if(leagueMap[league][3]==='tennis'){
       const board=await load(upstream.replace(/summary.*/, 'scoreboard?dates='+shift(0)));
@@ -146,7 +191,7 @@ async function fixturesApi(url,env){
       return Response.json(report,{headers:{'Cache-Control':'public, max-age=60'}});
     }
     const days=[shift(-1),shift(0),shift(1)];
-    const responses=await Promise.allSettled(days.map(day=>load(base+'scoreboard?dates='+day)));
+    const responses=await Promise.allSettled(days.map(day=>load(base+'scoreboard?dates='+day+(leagueMap[league][3]==='soccer'?'&limit=1000':''))));
     const events=new Map();let missing=false,saved=false,loaded=false;
     responses.forEach((res,index)=>{
       if(res.status==='fulfilled' && Array.isArray(res.value.events)){

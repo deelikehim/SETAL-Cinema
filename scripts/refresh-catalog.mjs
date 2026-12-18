@@ -1,11 +1,12 @@
 import {fillCredits} from './credits.mjs';
 import fs from 'node:fs';
-import {collect,merge} from './catalog.mjs';
+import {collect,merge,stampReleases} from './catalog.mjs';
 import app from '../dist/server/index.js';
 const file='dist/client/catalog.json',catalog=JSON.parse(fs.readFileSync(file));
 const rows=await collect(app);
 const recent=merge(catalog.recent||[],rows,Date.now());
 console.log('Feed rows',rows.length,'recent titles',recent.length);
+stampReleases(catalog.recent||[],recent,Date.now());
 catalog.recent=recent;
 await fillCredits(catalog);
 fs.writeFileSync(file,JSON.stringify(catalog));

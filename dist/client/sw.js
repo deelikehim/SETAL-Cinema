@@ -134,3 +134,28 @@ self.addEventListener('fetch', event => {
   if(event.request.mode!=='navigate'||event.request.method!=='GET'||url.origin!==self.location.origin||!['/','/index.html'].includes(url.pathname))return;
   event.respondWith(fetch(event.request).catch(()=>new Response(offlinePage,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}})));
 });
+
+self.addEventListener('push',event=>{
+  event.waitUntil((async()=>{
+    const settings=await caches.open('sc-alert-settings').then(cache=>cache.match('/alert-genres')).then(r=>r?.json()).catch(()=>null);
+    const sub=await self.registration.pushManager.getSubscription();
+    const pick=sub&&!settings?.private&&!settings?.kids?await fetch('/api/picks/device',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:sub.endpoint}),cache:'no-store'
+    }).then(r=>r.json()).catch(()=>null):null;
+    if(pick?.resume){
+      return self.registration.showNotification('Popcorn ready? 🍿',{
+        body:'We saved your spot'+(pick.title?' in '+pick.title:'')+'. Jump back in!',
+        icon:'/cinema-192.png',image:pick.photo,tag:'sc-premieres',data:{target:'#notifications'}
+      });
+    }
+    const facts=[pick?.genre?.split(',')[0],Number(pick?.rating)>0?'★ '+pick.rating:''].filter(Boolean);
+    const title=pick?.title?'Made Just for You · '+pick.title:'SETAL Cinema';
+    const body=pick?.title?[facts.join('  ·  '),new Date(pick.slot).getUTCHours()===11?'Your afternoon pick is here.':'Tonight’s pick is ready.'].filter(Boolean).join('\n'):'Open your profile to see your picks.';
+    await self.registration.showNotification(title,{body,icon:'/cinema-192.png',image:pick?.photo,tag:'sc-premieres',data:{target:'#notifications'}});
+  })());
+});
+self.addEventListener('notificationclick',event=>{
+  if(event.notification.tag!=='sc-premieres')return;
+  event.notification.close();
+  event.waitUntil(self.clients.openWindow('/'+event.notification.data.target));
+});
