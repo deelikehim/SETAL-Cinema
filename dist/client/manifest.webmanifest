@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "SETAL Cinema",
-  "short_name": "SETAL Cinema",
+  "name": "SCinema",
+  "short_name": "SCinema",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
