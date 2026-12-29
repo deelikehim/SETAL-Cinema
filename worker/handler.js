@@ -760,7 +760,9 @@ async function viewerLibrary(request,env){
       if(typeof name!=='string'||!name.trim()||name.trim().length>40||!(kind==='editProfile'&&active.isKids?avatar==='kids':['crimson','turquoise','periwinkle','gold','emerald'].includes(avatar)))return reply({error:'Choose a name and avatar.'},400);
       if(kind==='createProfile'){
         const id=crypto.randomUUID();
-        await env.DB.prepare('INSERT INTO cinema_profiles(account,id,name,avatar) VALUES(?,?,?,?)').bind(account,id,name.trim(),avatar).run();
+        // One statement, so two requests at once cannot pass the limit.
+        const added=await env.DB.prepare('INSERT INTO cinema_profiles(account,id,name,avatar) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM cinema_profiles WHERE account=?)<5').bind(account,id,name.trim(),avatar,account).run();
+        if(!added.meta.changes)return reply({error:'You can have up to 5 profiles.'},409);
         return reply({id});
       }
       const updates=[env.DB.prepare('UPDATE cinema_profiles SET name=?,avatar=? WHERE account=? AND id=?').bind(name.trim(),avatar,account,profileId)];

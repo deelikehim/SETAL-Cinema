@@ -977,3 +977,54 @@ label.panel.saver-setting{cursor:pointer}
 .coming-list img{width:30%;border-radius:10px;aspect-ratio:2/3;object-fit:cover}
 .coming-list h2{font:700 1.2rem/1.2 system-ui;margin:6px 0 14px;overflow-wrap:anywhere}
 .coming-list .chip[aria-pressed=true]{color:#73ebc3}
+
+.gate{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#060304;color:#fff;overflow:auto}
+.gate-stage{position:absolute;inset:0 0 auto;height:72%}
+.gate-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top;opacity:0;transition:opacity .8s}
+.gate-stage img.on{opacity:1}
+.gate-stage::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 45%,#060304 98%)}
+.gate-body{position:relative;min-height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;text-align:center;padding:24px 20px calc(28px + env(safe-area-inset-bottom));background:linear-gradient(transparent 55%,color-mix(in srgb,var(--tint) 55%,transparent))}
+.gate h2{font:400 clamp(2rem,9vw,3.6rem)/1 Anton,Impact,sans-serif;margin:0;max-width:14ch}
+@font-face{font-family:Anton;src:url(/fonts/anton.woff2) format("woff2");font-display:swap}
+.gate-film p{margin:8px 0;color:#ddd}
+.gate-dots{display:flex;justify-content:center}
+.gate .gate-dots button{width:28px;height:24px;border:0;padding:10px 4px;background:content-box #ffffff55}
+.gate .gate-dots button[aria-current=true]{background-color:var(--gold)}
+.gate h1{font-size:1rem;font-weight:500;color:#ccc;margin:18px 0 14px}
+.gate-grid{display:grid;grid-template-columns:repeat(3,minmax(0,96px));gap:16px 22px;justify-content:center;width:100%}
+.gate-grid button{display:flex;flex-direction:column;align-items:center;gap:7px;border:0;padding:0;background:none;color:#fff;font-size:.85rem;overflow:hidden;white-space:nowrap}
+.gate-grid span{position:relative;display:grid;place-items:center;width:100%;aspect-ratio:1;border-radius:22%;overflow:hidden;background:#ffffff1f;font-size:2rem}
+.gate-grid img{width:100%;height:100%;object-fit:cover}
+.gate.editing [data-id] span::after{content:"✎";position:absolute;inset:0;display:grid;place-items:center;background:#000a}
+.gate button:focus-visible span{outline:3px solid #fff;outline-offset:-3px}
+@media(min-aspect-ratio:1/1){
+.gate-stage{height:100%;left:45%}
+.gate-stage::after{background:linear-gradient(90deg,#060304,transparent 45%),linear-gradient(transparent 70%,#060304)}
+.gate-body{width:52%;justify-content:safe center;padding:4vh 5vw}
+.gate h2{font-size:clamp(1.6rem,min(4.5vw,9vh),6rem)}
+.gate h1{font-size:clamp(1rem,2.8vh,2rem);margin:3vh 0 2vh}
+.gate-grid{grid-template-columns:repeat(3,clamp(68px,min(11vw,17vh),190px));gap:2.4vh 2vw}
+.gate-grid button,.gate-film p{font-size:clamp(.8rem,2.2vh,1.5rem)}
+}
+.gate button{cursor:pointer}
+.gate-grid span{transition:transform .15s}
+.gate-grid button:focus-visible{outline:0}
+.gate-grid button:focus-visible span{transform:scale(1.08);outline:4px solid #fff}
+@media(hover:hover){.gate-grid button:hover span{transform:scale(1.08)}}
+@media(prefers-reduced-motion:reduce){.gate-grid span{transition:none}}
+@media(prefers-reduced-motion:reduce){.gate-stage img{transition:none}}
+
+.sk-cover{position:fixed;inset:0;z-index:100;overflow:hidden;background:#030303}
+.skeleton{padding:16px var(--pad)}
+.skeleton i{display:block;border-radius:10px;background:linear-gradient(100deg,#171314 35%,#3a3033 50%,#171314 65%) 0 0/100vw 100% fixed;animation:sk 1.4s linear infinite}
+.skeleton .sk-hero{height:52vh}
+.skeleton .sk-title{width:160px;height:18px;margin:24px 0 12px}
+.sk-row{display:flex;gap:12px;overflow:hidden}
+.skeleton .sk-row i{flex:0 0 clamp(105px,13vw,220px);aspect-ratio:2/3}
+@keyframes sk{from{background-position:-100vw 0}to{background-position:100vw 0}}
+@media(prefers-reduced-motion:reduce){.skeleton i{animation:none}}
+
+/* App-like touch: no double-tap zoom, no text resizing on rotate, no iOS zoom on input focus. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulation;overscroll-behavior-y:none}
+body{-webkit-tap-highlight-color:transparent}
+@media(pointer:coarse){input,select,textarea{font-size:16px!important}}
