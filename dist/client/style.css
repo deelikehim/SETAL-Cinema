@@ -1028,3 +1028,32 @@ label.panel.saver-setting{cursor:pointer}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulation;overscroll-behavior-y:none}
 body{-webkit-tap-highlight-color:transparent}
 @media(pointer:coarse){input,select,textarea{font-size:16px!important}}
+
+/* Left icon menu for desktop and TV */
+@media(min-width:900px){
+body{padding-left:88px}
+body>header{position:fixed!important;inset:0 auto 0 0!important;z-index:50;width:88px!important;height:100%!important;display:flex!important;flex-direction:column!important;flex-wrap:nowrap!important;align-items:stretch!important;justify-content:flex-start!important;gap:8px!important;margin:0!important;padding:16px 12px!important;background:#0b0708f2!important;border:0!important;overflow-y:auto;scrollbar-width:none;transition:width .18s}
+body>header:hover,body>header:focus-within{width:232px!important}
+body>header .brand{order:0!important;margin:0!important;align-self:flex-start!important;justify-self:auto!important;min-height:44px;padding:0 10px}
+body>header .brand svg{display:block!important;width:44px!important;height:auto}
+body>header .brand::after,body>header .wordmark{display:none!important}
+body>header .home-links{order:1!important;display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:4px!important;width:auto!important;height:auto!important;margin:auto 0!important;overflow:visible!important}
+body>header .home-links a{display:flex!important;align-items:center!important;justify-content:flex-start!important;gap:16px!important;width:100%!important;height:48px!important;padding:0 20px!important;margin:0!important;border-radius:12px!important;font-size:0!important;white-space:nowrap;flex-shrink:0}
+body>header:hover .home-links a,body>header:focus-within .home-links a{font-size:1rem!important}
+body>header .home-links a svg{display:block!important;flex:0 0 24px;width:24px;height:24px}
+body>header .home-links a:not([href="#search"])::before{content:"";flex:0 0 24px;height:24px;background:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}
+body>header .home-links a::after{display:none!important}
+body>header .home-links a[aria-current=page]{background:#ffffff1c!important;color:#ff5964!important}
+body>header a:focus-visible,body>header button:focus-visible{outline:3px solid #fff!important;outline-offset:-3px}
+body>header #install-app:not([hidden]){order:2!important;margin:0!important;font-size:.7rem;padding:8px 2px}
+body>header .tools{order:3!important;display:flex!important;flex-direction:column!important;align-items:center!important;align-self:flex-start!important;gap:10px!important;margin:0 0 0 10px!important}
+#nav{display:none!important}
+}
+body>header .home-links a[href="#home"]{--i:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M3%2011l9-8%209%208v10h-6v-6H9v6H3z%27/%3E%3C/svg%3E")}
+body>header .home-links a[href="#series"]{--i:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M3%207h18v13H3zM8%203l4%204%204-4%27/%3E%3C/svg%3E")}
+body>header .home-links a[href="#movies"]{--i:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M4%204h16v16H4zM8%204v16M16%204v16M4%209h4M4%2015h4M16%209h4M16%2015h4%27/%3E%3C/svg%3E")}
+body>header .home-links a[href="#new-releases"]{--i:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M12%203l2.8%205.8%206.2.9-4.5%204.4%201%206.2-5.5-3-5.5%203%201-6.2L3%209.7l6.2-.9z%27/%3E%3C/svg%3E")}
+body>header .home-links a[href="#sports"]{--i:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M7%204h10v5a5%205%200%2001-10%200zM7%206H3a4%204%200%20004%205M17%206h4a4%204%200%2001-4%205M12%2014v5M8%2021h8%27/%3E%3C/svg%3E")}
+body>header .home-links a[href="#watchlist"]{--i:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M6%203h12v18l-6-4-6%204z%27/%3E%3C/svg%3E")}
+body>header .home-links a[href="#downloads"]{--i:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M12%203v12M7%2010l5%205%205-5M4%2021h16%27/%3E%3C/svg%3E")}
+@media(min-width:900px){body>header .home-links a[href="#search"]{order:-1!important}}

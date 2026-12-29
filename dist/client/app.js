@@ -687,7 +687,7 @@ window.addEventListener('resize',dismissPreview);
 document.addEventListener('scroll',()=>{if(previewCard===document.activeElement&&previewCard?.matches(':focus-visible'))showPreview(previewCard);else dismissPreview()},true);
 function grid(a,msg='No titles match this filter.'){return a.length?'<div class="grid">'+a.map(card).join('')+'</div>':'<p class="empty">'+esc(msg)+'</p>'}
 const footer=`<footer class="home-footer">
-  <div class="footer-browse"><h2>SETAL Cinema</h2><h3>Quick links</h3>
+  <div class="footer-browse"><h2>SCinema</h2><h3>Quick links</h3>
     <nav aria-label="Footer quick links">
       <a href="#trending">Trending now</a><a href="#movies">Movies</a><a href="#series">TV series</a><a href="#cartoons">Cartoons</a>
       <a href="#made-in-africa">Made in Africa</a><a href="#made-in-asia">Made in Asia</a><a href="#k-dramas">K-Dramas</a>
@@ -2755,3 +2755,15 @@ async function checkPicks(){
 }
 setInterval(checkPicks,300000);
 document.addEventListener('visibilitychange',checkPicks);
+
+// TV remote: up/down moves through the left menu, right leaves it, left at the screen edge returns.
+addEventListener('keydown',e=>{
+  if(!matchMedia('(min-width: 900px)').matches||document.querySelector('dialog[open]'))return;
+  const items=[...document.querySelectorAll('body>header :is(a,button)')].filter(x=>x.getClientRects().length);
+  const at=items.indexOf(document.activeElement);
+  let next;
+  if(at>=0&&(e.key==='ArrowUp'||e.key==='ArrowDown'))next=items[at+(e.key==='ArrowUp'?-1:1)]||items[at];
+  else if(at>=0&&e.key==='ArrowRight')next=[...app.querySelectorAll('a[href],button:not([disabled]),input')].find(x=>x.getClientRects().length);
+  else if(at<0&&e.key==='ArrowLeft'&&!e.target.closest('input,textarea,select,video')&&e.target.getBoundingClientRect().left<180)next=document.querySelector('body>header [aria-current=page]')||items[0];
+  if(next){e.preventDefault();next.focus()}
+});
