@@ -1057,3 +1057,20 @@ body>header .home-links a[href="#sports"]{--i:url("data:image/svg+xml,%3Csvg%20x
 body>header .home-links a[href="#watchlist"]{--i:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M6%203h12v18l-6-4-6%204z%27/%3E%3C/svg%3E")}
 body>header .home-links a[href="#downloads"]{--i:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M12%203v12M7%2010l5%205%205-5M4%2021h16%27/%3E%3C/svg%3E")}
 @media(min-width:900px){body>header .home-links a[href="#search"]{order:-1!important}}
+
+@media(min-width:900px){
+main{padding-top:28px!important}
+body>header{backdrop-filter:none!important}
+body>header .desktop-profile-menu:not([hidden]){display:grid!important;position:fixed!important;left:244px!important;right:auto!important;top:auto!important;bottom:16px!important;max-height:80vh;overflow:auto}
+}
+:is(a,button,input,select,summary):focus-visible{outline:3px solid #fff;outline-offset:2px}
+.pin-box{width:min(340px,92vw);text-align:center;border-radius:24px;padding:24px;color:#fff}
+.pin-box::backdrop{background:#000d;backdrop-filter:blur(8px)}
+.pin-box input[type=password]{text-align:center;letter-spacing:.4em}
+.pin-dots{display:flex;justify-content:center;gap:14px;margin:12px 0}
+.pin-dots i{width:14px;height:14px;border-radius:50%;border:2px solid #fff8}
+.pin-dots i.on{background:#ff3344;border-color:#ff3344}
+.pin-pad{display:grid;grid-template-columns:repeat(3,72px);gap:12px;justify-content:center}
+.pin-pad button{height:60px;border-radius:16px;border:1px solid #ffffff25;background:#ffffff12;color:#fff;font-size:1.4rem;cursor:pointer}
+.pin-pad button[data-key=Clear]{font-size:.85rem}
+.pin-pad button:focus-visible{background:#fff;color:#000}

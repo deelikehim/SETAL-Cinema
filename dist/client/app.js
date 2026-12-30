@@ -2124,7 +2124,7 @@ async function withSkeleton(task){
 }
 // Opening screen: choose a profile once per browser tab.
 function profileGate(){
-  if(!viewer||tabRead('sc-picked')||location.hash.startsWith('#email-signin'))return;
+  if(!(viewer||lockedProfiles)||document.querySelector('.gate')||tabRead('sc-picked')||location.hash.startsWith('#email-signin'))return;
   const source=kidsMode()?kidsCatalog():[...records.values()];
   const films=source.filter(x=>x.cover?.url&&x.cover.height>x.cover.width).slice(0,5);
   const gate=document.createElement('dialog');
@@ -2142,9 +2142,9 @@ function profileGate(){
   const paint=()=>{
     gate.classList.toggle('editing',editing);
     gate.querySelector('h1').textContent=editing?'Edit profiles':'Who’s watching?';
-    gate.querySelector('.gate-grid').innerHTML=viewer.profiles.map(p=>'<button type="button" data-id="'+esc(p.id)+'" aria-label="'+(editing?'Edit ':'Watch as ')+esc(p.name)+'"><span>'+avatarFace(p.avatar)+'</span>'+esc(p.name)+'</button>').join('')+
-      (viewer.profiles.length<MAX_PROFILES?'<button type="button" data-add><span aria-hidden="true">+</span>Add profile</button>':'')+
-      '<button type="button" data-edit><span aria-hidden="true">'+(editing?'✓':'✎')+'</span>'+(editing?'Done':'Edit')+'</button>';
+    gate.querySelector('.gate-grid').innerHTML=(viewer?.profiles||lockedProfiles).map(p=>'<button type="button" data-id="'+esc(p.id)+'" aria-label="'+(editing?'Edit ':'Watch as ')+esc(p.name)+'"><span>'+avatarFace(p.avatar)+'</span>'+esc(p.name)+'</button>').join('')+
+      (viewer&&viewer.profiles.length<MAX_PROFILES?'<button type="button" data-add><span aria-hidden="true">+</span>Add profile</button>':'')+
+      (!viewer?'':'<button type="button" data-edit><span aria-hidden="true">'+(editing?'✓':'✎')+'</span>'+(editing?'Done':'Edit')+'</button>');
   };
   const timer=setInterval(()=>{if(!paused&&!document.hidden&&films.length)show((shot+1)%films.length)},5000);
   // TV remotes send arrow keys; OK presses the focused button.
@@ -2163,7 +2163,7 @@ function profileGate(){
   };
   async function open(profile,form){
     gate.close();
-    if(!await loadViewer(profile)){gate.showModal();start();return}
+    if(!await loadViewer(profile,true)){gate.showModal();start();return}
     tabWrite('sc-picked','yes');clearInterval(timer);gate.remove();paintAccount();
     const hash=form?'#profile':'#home';
     if(location.hash!==hash)window.history.replaceState(null,'',location.pathname+hash);
@@ -2199,7 +2199,17 @@ function pinForm(name,mode,locked,submit,alternatives=[]){
   form.elements.old.required=manage&&locked;
   form.elements.pin.required=!(manage&&locked);
   if(!manage)form.querySelector('button').textContent='Unlock';
-  document.body.append(box);box.showModal();
+  box.classList.add('pin-box');
+  const dots=document.createElement('div'),pad=document.createElement('div');
+  dots.className='pin-dots';pad.className='pin-pad';
+  pad.innerHTML=[1,2,3,4,5,6,7,8,9,'Clear',0,'⌫'].map(k=>'<button type="button" data-key="'+k+'">'+k+'</button>').join('');
+  let field=form.elements.pin;
+  const fill=()=>{dots.innerHTML=Array.from({length:Math.max(4,field.value.length)},(_,i)=>'<i'+(i<field.value.length?' class="on"':'')+'></i>').join('')};
+  form.addEventListener('focusin',e=>{if(e.target.type==='password'){field=e.target;fill()}});
+  form.addEventListener('input',fill);
+  pad.onclick=e=>{const k=e.target.dataset.key;if(!k)return;field.value=k==='Clear'?'':k==='⌫'?field.value.slice(0,-1):(field.value+k).slice(0,8);fill()};
+  form.querySelector('[role=status]').before(dots,pad);fill();
+  document.body.append(box);box.showModal();pad.querySelector('button').focus();
   return new Promise(resolve=>{
     let result=false;
     if(alternatives.length){
@@ -2294,17 +2304,19 @@ function accountFetch(path,options={}){
   if(tabSession)headers.set('X-SCinema-Session',tabSession);
   return fetch(path,{...options,headers,credentials:'same-origin',cache:'no-store'});
 }
-async function loadViewer(profile=tabRead('sc-active-profile')||'main'){
+let lockedProfiles=null;
+async function loadViewer(profile=tabRead('sc-active-profile')||'main',chosen=false){
   try{
     let r=await accountFetch(libraryUrl(profile),{cache:'no-store'});
     if(r.status===423){
       const info=await r.json();
+      if(!chosen&&!tabRead('sc-picked')&&info.profiles?.length){lockedProfiles=info.profiles;return false}
       const unlock=await pinForm(info.name,'unlock',true,async pin=>{
         const data=await featureRequest('unlock',{pin},profile);
         profileGrant={id:profile,key:data.token};
-      },(info.profiles||[]).filter(p=>p.id!==profile));
+      },chosen?[]:(info.profiles||[]).filter(p=>p.id!==profile));
       if(!unlock)return false;
-      if(unlock.profile)return loadViewer(unlock.profile);
+      if(unlock.profile)return loadViewer(unlock.profile,chosen);
       r=await accountFetch(libraryUrl(profile));
     }
     if(r.status===404&&profile!=='main')return loadViewer('main');
@@ -2315,6 +2327,10 @@ async function loadViewer(profile=tabRead('sc-active-profile')||'main'){
     if(!r.ok)throw Error();
     const data=await r.json();
     if(profileGrant?.id!==data.active.id)profileGrant=null;
+    lockedProfiles=null;
+    // Load this profile's own genre choices before anything shows them.
+    const taste=await featureRequest('picks',{},data.active.id).catch(()=>null);
+    if(taste){data.preferred=taste.preferred;data.picks=taste.picks}
     tabWrite('sc-kids-mode',data.active.isKids?'yes':'');tabWrite('sc-active-profile',data.active.id);viewer=data;accountError=false;library.length=0;watched.length=0;history.length=0;
     for(const row of data.entries){
       if(data.active.isKids){const allowed=kidsCatalog().find(x=>id(x)===id(row.item));if(!allowed)continue;remember(allowed);row.item={...row.item,...allowed}}else if(!records.has(id(row.item)))remember(row.item);
@@ -2477,6 +2493,7 @@ function signInPanel(page){
       }
       if(result.tabSession){tabSession=result.tabSession;tabWrite('sc-auth-session',tabSession)}
       if(!await withSkeleton(()=>loadViewer('main'))){
+        if(lockedProfiles){profileGate();return}
         if(accountError){accountPage(page);return}
         throw Error('Your browser could not keep this session. Open SCinema in its own tab and sign in.');
       }
@@ -2756,14 +2773,23 @@ async function checkPicks(){
 setInterval(checkPicks,300000);
 document.addEventListener('visibilitychange',checkPicks);
 
-// TV remote: up/down moves through the left menu, right leaves it, left at the screen edge returns.
+// Remote and keyboard: arrows move to the nearest control in that direction.
 addEventListener('keydown',e=>{
-  if(!matchMedia('(min-width: 900px)').matches||document.querySelector('dialog[open]'))return;
-  const items=[...document.querySelectorAll('body>header :is(a,button)')].filter(x=>x.getClientRects().length);
-  const at=items.indexOf(document.activeElement);
-  let next;
-  if(at>=0&&(e.key==='ArrowUp'||e.key==='ArrowDown'))next=items[at+(e.key==='ArrowUp'?-1:1)]||items[at];
-  else if(at>=0&&e.key==='ArrowRight')next=[...app.querySelectorAll('a[href],button:not([disabled]),input')].find(x=>x.getClientRects().length);
-  else if(at<0&&e.key==='ArrowLeft'&&!e.target.closest('input,textarea,select,video')&&e.target.getBoundingClientRect().left<180)next=document.querySelector('body>header [aria-current=page]')||items[0];
-  if(next){e.preventDefault();next.focus()}
+  const way={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+  if(!way||e.defaultPrevented||document.fullscreenElement||document.querySelector('dialog.gate[open]'))return;
+  const from=document.activeElement,[x,y]=way;
+  if(from.matches('video,select,input[type=range]')||(x&&from.matches('textarea,input:not([type=checkbox]):not([type=radio])')))return;
+  const scope=[...document.querySelectorAll('dialog[open]')].pop()||document.body;
+  const list=[...scope.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex]:not([tabindex="-1"])')].filter(n=>!n.disabled&&!n.closest('[inert],[hidden]')&&n.getClientRects().length&&getComputedStyle(n).visibility!=='hidden');
+  const a=from.getBoundingClientRect();
+  let best,score=Infinity;
+  for(const n of list){
+    if(n===from)continue;
+    const b=n.getBoundingClientRect(),dx=b.x+b.width/2-a.x-a.width/2,dy=b.y+b.height/2-a.y-a.height/2;
+    const along=dx*x+dy*y,across=Math.abs(x?dy:dx);
+    if(from!==document.body&&along<=4)continue;
+    const value=from===document.body?Math.abs(b.y)+b.x:along+across*3;
+    if(value<score){score=value;best=n}
+  }
+  if(best){e.preventDefault();best.focus();best.scrollIntoView({block:'nearest',inline:'nearest'})}
 });
