@@ -1,4 +1,4 @@
-# SETAL Cinema
+# SCinema
 
 A streaming web app for movies, shows and sports, built to work on
 phones, computers and TVs.
