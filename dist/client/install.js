@@ -31,9 +31,9 @@
     }
     const appleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     dialog.querySelector('p').textContent = tv
-      ? 'Open your TV browser menu and choose Install if available. You can also bookmark SETAL Cinema and watch here.'
+      ? 'Open your TV browser menu and choose Install if available. You can also bookmark SCinema and watch here.'
       : appleMobile ? 'In Safari, tap Share, then Add to Home Screen. If offered, turn on Open as Web App and tap Add.'
-      : 'Look for Install in your browser menu or address bar. In Safari on Mac, choose File → Add to Dock. If your browser has no install option, bookmark SETAL Cinema.';
+      : 'Look for Install in your browser menu or address bar. In Safari on Mac, choose File → Add to Dock. If your browser has no install option, bookmark SCinema.';
     const direct = dialog.querySelector('a');
     direct.hidden = window.top === window.self;
     direct.href = location.href;

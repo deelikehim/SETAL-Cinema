@@ -244,7 +244,7 @@ function downloadsPage(){
 }
 function updateSpace(root){
   navigator.storage?.estimate?.().then(({quota,usage})=>{
-    if(Number.isFinite(quota-usage))root.querySelector('[data-space]').textContent=downloadSize(Math.max(0,quota-usage))+' available';
+    if(Number.isFinite(quota-usage))root.querySelector('[data-space]').textContent='SCinema is using '+downloadSize(usage||0);
   }).catch(()=>{});
 }
 async function deviceDownloads(root){
@@ -591,13 +591,19 @@ app.addEventListener('error',event=>{
 function detailLink(x,t='overview'){return '#title/'+key(x)+'/'+t}
 // Native lazy loading can look several screens ahead, including along horizontal rows.
 const posterSelector='img[data-poster-src]';
+// Use the full-size cover where a card is bigger than the saved copy; fall back if it fails.
+function sharpen(img,src){
+  const full=!dataSaver()&&img.clientWidth*devicePixelRatio>240&&[...records.values()].find(x=>x.poster===src)?.cover;
+  const url=full&&full.height>full.width&&safe(full.url);
+  if(url){img.onerror=()=>{img.onerror=null;img.src=src};img.src=url}else img.src=src;
+}
 function loadPoster(img){
   if(!img.isConnected||!img.dataset.posterSrc)return;
   const src=img.dataset.posterSrc;
   if(/^\/?img\/[\w-]+\.webp$/.test(src)&&(dataSaver()||img.clientWidth*devicePixelRatio<=140)){
     img.dataset.artFallback=src;
     img.src='/art/small/'+src.split('/').pop();
-  }else img.src=src;
+  }else sharpen(img,src);
   delete img.dataset.posterSrc;
 }
 const posterObserver=typeof IntersectionObserver==='undefined'?null:new IntersectionObserver(entries=>{
@@ -1043,7 +1049,7 @@ function scheduleSpotlight(){
       return;
     }
     showFeature((feature+1)%featured.length);
-  },5000);
+  },12000);
 }
 function tintHomeArtwork(){
   const art=app.querySelector('.hero .stage-image, .hero .phone-art');
@@ -1322,16 +1328,40 @@ function currentReleases(items, today=new Date().toISOString().slice(0,10)){
       date.slice(0,4)===today.slice(0,4) && /^\d{4}-\d{2}-\d{2}$/.test(date) && date<=today;
   }).sort((a,b)=>String(b.releaseDate).localeCompare(String(a.releaseDate)));
 }
+// A fresh order on each visit, leaning towards this profile's genres and history.
+const visitSeed=Math.random().toString(36).slice(2);
+const savedTitles=new Set();
+database().then(db=>{const req=db.transaction('jobs').objectStore('jobs').getAll();req.onsuccess=()=>{for(const j of req.result)if(j.done)savedTitles.add(j.titleId)}}).catch(()=>{});
+function unseen(list){
+  const done=new Set((viewer?.entries||[]).filter(e=>e.item?.finished).map(e=>id(e.item)));
+  return list.filter(x=>!done.has(id(x))&&!savedTitles.has(id(x)));
+}
+function oldGold(){
+  return unseen([...records.values()].filter(x=>Number(x.subjectType)===1&&pic(x)&&Number(x.imdbRatingValue)>=7.5&&Number(x.imdbRatingCount)>=50000))
+    .sort((a,b)=>b.imdbRatingCount-a.imdbRatingCount);
+}
+function forYou(list){
+  list=unseen(list);
+  const likes=new Set(viewer?.preferred||[]);
+  for(const e of viewer?.entries||[])for(const g of String((e.item||records.get(e.subjectId))?.genre||'').split(','))if(g)likes.add(g.trim());
+  const score=x=>{let h=2166136261;for(const c of visitSeed+viewer?.active.id+id(x))h=Math.imul(h^c.charCodeAt(0),16777619);
+    return (h>>>0)/4294967296+Math.min(2,String(x.genre||'').split(',').filter(g=>likes.has(g.trim())).length)*.35};
+  return list.map(x=>[x,score(x)]).sort((a,b)=>b[1]-a[1]).map(p=>p[0]);
+}
+let heroPick=null;
 function homeSpotlight(){
   const previous=featured[feature];
-  const pinned=home.find(x=>x.title==='Zootopia 2')||cached.home.find(x=>x.title==='Zootopia 2');
-  const premieres=browseTitles('new-releases',x=>Number(x.subjectType)===1&&pic(x));
-  const titles=new Map();
-  for(const movie of [pinned,...premieres]){
-    if(movie&&!titles.has(titleIdentity(movie)))titles.set(titleIdentity(movie),movie);
-    if(titles.size===5)break;
-  }
-  featured=[...titles.values()];
+  const who=viewer?.active.id||'guest';
+  if(heroPick?.who!==who){
+    const pool=[...new Map(browseTitles('new-releases',x=>Number(x.subjectType)===1&&pic(x)).map(x=>[titleIdentity(x),x])).values()];
+    // Fall back to the whole catalogue so the banner is never empty.
+    if(pool.length<2)pool.push(...[...records.values()].filter(x=>Number(x.subjectType)===1&&pic(x)&&!pool.some(p=>titleIdentity(p)===titleIdentity(x))));
+    let seen=[];try{seen=JSON.parse(localStorage.getItem('sc-hero-last'))||[]}catch{}
+    const fresh=pool.filter(x=>!seen.includes(id(x)));
+    const films=forYou(fresh.length>=2?fresh:pool).slice(0,2);
+    if(films.length===2){heroPick={who,films};try{localStorage.setItem('sc-hero-last',JSON.stringify(films.map(id)))}catch{}}
+    featured=films;
+  }else featured=heroPick.films;
   feature=Math.max(0,featured.findIndex(x=>previous&&id(x)===id(previous)));
   return featured.length?hero(featured[feature],true):'';
 }
@@ -1396,10 +1426,10 @@ function kidsRoute(page,arg,tab,rev){
 function landing(){
   if(kidsMode()){kidsHome();return}
   app.innerHTML='<div class="home-light" aria-hidden="true"><img class="home-ambient" alt=""></div>'+phoneCategories+homeSpotlight()+'<div class="body discover-shelves">'+
-    shelf('New Releases',browseTitles('new-releases').slice(0,40),'new-releases')+
-    madeForYou()+shelf('Trending now',browseTitles('trending').filter(match).slice(0,40),'trending',true)+
+    shelf('New Releases',forYou(browseTitles('new-releases')).slice(0,40),'new-releases')+
+    madeForYou()+shelf('Trending now',forYou(browseTitles('trending').filter(match)).slice(0,40),'trending',true)+
     resumeRail()+picksRail()+rankedRail()+'<a class="chip" href="#upcoming">Coming soon · Set release reminders →</a>'+
-    ['movies','series','cartoons','made-in-africa','made-in-asia','k-dramas','anime'].map(k=>shelf(browseNames[k],browseTitles(k).slice(0,40),k)).join('')+footer+'</div>';
+    ['movies','series','cartoons','made-in-africa','made-in-asia','k-dramas','anime'].map(k=>shelf(browseNames[k],forYou(browseTitles(k)).slice(0,40),k)+(k==='made-in-asia'?shelf('Old Is Gold',forYou(oldGold()).slice(0,40),'old-is-gold').replace(/<a[^>]*href="#old-is-gold"[^>]*>[^<]*<\/a>/,''):'')).join('')+footer+'</div>';
   scheduleSpotlight();
   tintHomeArtwork();announceReleases();
 }
@@ -2124,9 +2154,10 @@ async function withSkeleton(task){
 }
 // Opening screen: choose a profile once per browser tab.
 function profileGate(){
-  if(!(viewer||lockedProfiles)||document.querySelector('.gate')||tabRead('sc-picked')||location.hash.startsWith('#email-signin'))return;
+  if(!(viewer||lockedProfiles)||document.querySelector('.gate')||tabRead('sc-picked')||!navigator.onLine||location.hash.startsWith('#email-signin'))return;
   const source=kidsMode()?kidsCatalog():[...records.values()];
-  const films=source.filter(x=>x.cover?.url&&x.cover.height>x.cover.width).slice(0,5);
+  const score=x=>(Number(x.imdbRatingValue)||0)+(Number(String(x.releaseDate||'').slice(0,4))-2000)/5;
+  const films=source.filter(x=>x.cover?.url&&x.cover.height>x.cover.width&&x.cover.width>=700&&Number(x.imdbRatingValue)>=7).sort((a,b)=>score(b)-score(a)).slice(0,6);
   const gate=document.createElement('dialog');
   gate.className='gate';gate.setAttribute('aria-label','Who’s watching?');
   let editing=false,shot=0,paused=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -2136,9 +2167,14 @@ function profileGate(){
     gate.querySelectorAll('.gate-stage img').forEach((img,n)=>img.classList.toggle('on',n===i));
     gate.querySelectorAll('[data-shot]').forEach((dot,n)=>dot.setAttribute('aria-current',String(n===i)));
     gate.querySelector('h2').textContent=x.title;
-    gate.querySelector('.gate-film p').textContent=[String(x.releaseDate||'').slice(0,4),String(x.genre||'').split(',').slice(0,2).join(', ')].filter(Boolean).join('  ');
+    gate.querySelector('.gate-film p').textContent=[Number(x.imdbRatingValue)?'★ '+x.imdbRatingValue:'',String(x.releaseDate||'').slice(0,4),String(x.genre||'').split(',').slice(0,2).join(', ')].filter(Boolean).join('  ');
     gate.style.setProperty('--tint',x.cover.avgHueDark||'#3a1418');
   };
+  // Wide screens get widescreen artwork when the art service has it.
+  const widen=()=>{if(innerWidth<=innerHeight||dataSaver())return;films.forEach((x,i)=>fetchDesign(x).then(data=>{
+    const url=artUrl(data,gate),img=gate.querySelectorAll('.gate-stage img')[i];if(!url||!img)return;
+    const next=new Image();next.onload=()=>{img.src=url;img.classList.add('wide')};next.src=url;
+  }).catch(()=>{}))};
   const paint=()=>{
     gate.classList.toggle('editing',editing);
     gate.querySelector('h1').textContent=editing?'Edit profiles':'Who’s watching?';
@@ -2158,7 +2194,7 @@ function profileGate(){
     if(dot>=0)next=y>0?tiles[0]:dots[dot+x];
     else if(at<0)next=tiles[0];
     else if(x)next=tiles[at+x];
-    else next=tiles[at+y*3]||(y<0?dots[shot]:at<3?tiles[tiles.length-1]:null);
+    else{const cols=tiles.filter(t=>t.offsetTop===tiles[0].offsetTop).length;next=tiles[at+y*cols]||(y<0?dots[shot]:at<cols?tiles[tiles.length-1]:null)}
     next?.focus();next?.scrollIntoView({block:'nearest'});
   };
   async function open(profile,form){
@@ -2178,7 +2214,7 @@ function profileGate(){
     else if(b.hasAttribute('data-add'))open(viewer.active.id,'createProfile');
     else open(b.dataset.id,editing?'editProfile':'');
   };
-  document.body.append(gate);paint();show(0);gate.showModal();start();
+  document.body.append(gate);paint();show(0);gate.showModal();start();widen();
 }
 async function featureRequest(action,body={},profile=viewer?.active.id){
   const r=await accountFetch(libraryUrl(profile)+'&action='+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -2322,7 +2358,7 @@ async function loadViewer(profile=tabRead('sc-active-profile')||'main',chosen=fa
     if(r.status===404&&profile!=='main')return loadViewer('main');
     if(r.status===401){
       if(tabSession){tabSession='';tabWrite('sc-auth-session','');return loadViewer(profile)}
-      viewer=null;library.length=0;watched.length=0;history.length=0;accountError=false;return false
+      try{localStorage.removeItem('sc-offline')}catch{}viewer=null;library.length=0;watched.length=0;history.length=0;accountError=false;return false
     }
     if(!r.ok)throw Error();
     const data=await r.json();
@@ -2331,13 +2367,17 @@ async function loadViewer(profile=tabRead('sc-active-profile')||'main',chosen=fa
     // Load this profile's own genre choices before anything shows them.
     const taste=await featureRequest('picks',{},data.active.id).catch(()=>null);
     if(taste){data.preferred=taste.preferred;data.picks=taste.picks}
-    tabWrite('sc-kids-mode',data.active.isKids?'yes':'');tabWrite('sc-active-profile',data.active.id);viewer=data;accountError=false;library.length=0;watched.length=0;history.length=0;
+    tabWrite('sc-kids-mode',data.active.isKids?'yes':'');tabWrite('sc-active-profile',data.active.id);viewer=data;accountError=false;try{localStorage.setItem('sc-offline',JSON.stringify({...data,entries:[]}))}catch{}library.length=0;watched.length=0;history.length=0;
     for(const row of data.entries){
       if(data.active.isKids){const allowed=kidsCatalog().find(x=>id(x)===id(row.item));if(!allowed)continue;remember(allowed);row.item={...row.item,...allowed}}else if(!records.has(id(row.item)))remember(row.item);
       if(row.kind==='saved')library.push(records.get(id(row.item)));else if(row.kind==='watched')watched.push(row);else if(row.kind==='downloaded')history.push({...row.item,season:row.season,episode:row.episode,label:row.item.quality});
     }
     return true;
-  }catch{accountError=true;return false}
+  }catch{
+    // No connection: reopen the last profile used on this device so its downloads can play.
+    let saved;try{saved=JSON.parse(localStorage.getItem('sc-offline'))}catch{}
+    if(saved&&!viewer&&!navigator.onLine){viewer=saved;accountError=false;return true}
+    accountError=true;return false}
 }
 function trackProgress(video,x,season,episode){
   const matches=row=>id(row.item)===id(x)&&row.season===season&&row.episode===episode;
@@ -2448,8 +2488,13 @@ async function signupProof(email,website){
   throw Error('Signup check timed out. Please try again.');
 }
 function signInPanel(page){
-  app.innerHTML='<section class="account-page auth-screen"><div class="auth-box"><div class="account-heading"><h1>Sign in</h1></div><div class="access-panel"><a class="btn google-auth" data-google hidden target="_top" href="/api/auth/google">Continue with Google</a><form data-auth><input type="text" name="website" tabindex="-1" aria-hidden="true" autocomplete="off" disabled style="position:absolute;clip-path:inset(100%);width:1px;height:1px;pointer-events:none"><label data-name>Your name<input name="name" autocomplete="name" maxlength="80"></label><label>Email<input type="email" name="email" autocomplete="username" required maxlength="254"></label><label>Password<input name="password" type="password" required maxlength="256"></label><button class="btn primary" type="submit"></button><p role="status"></p></form><div class="account-tabs"><button type="button" data-mode="login">Sign in</button><button type="button" data-mode="find">Find your account</button><button type="button" data-mode="register">Create account</button></div></div></div></section>';
+  app.innerHTML='<section class="account-page auth-screen"><div class="auth-box"><div class="account-heading"><h1>Sign in</h1></div><div class="access-panel"><details class="legal"><summary>Read the Terms and Privacy Policy</summary><h3>Terms of use</h3><p>You must be at least 13, and under 18s need a parent or guardian’s permission. Keep your password and PINs private. Use SCinema for personal viewing only; do not copy, resell or redistribute content, or try to break or overload the service. We may suspend accounts that break these rules. The service is provided as is, and titles or features may change or be unavailable.</p><h3>Privacy policy</h3><p>We store your name, email, a protected form of your password (or your Google account identifier), profiles, preferences, My List, watch history and alert settings, to run your account and recommend titles. Downloads and some settings are stored on your device. Outside services help run SCinema, including Cloudflare (hosting), Google (sign-in), an email provider and media providers. We do not sell your information. To see, correct or delete your data, contact divineagbonkhina@gmail.com.</p></details><label class="agree"><input type="checkbox" data-agree> I have read and agree to the Terms and Privacy Policy</label><a class="btn google-auth" data-google hidden target="_top" href="/api/auth/google">Continue with Google</a><form data-auth><input type="text" name="website" tabindex="-1" aria-hidden="true" autocomplete="off" disabled style="position:absolute;clip-path:inset(100%);width:1px;height:1px;pointer-events:none"><label data-name>Your name<input name="name" autocomplete="name" maxlength="80"></label><label>Email<input type="email" name="email" autocomplete="username" required maxlength="254"></label><label>Password<input name="password" type="password" required maxlength="256"></label><button class="btn primary" type="submit"></button><p role="status"></p></form><div class="account-tabs"><button type="button" data-mode="login">Sign in</button><button type="button" data-mode="find">Find your account</button><button type="button" data-mode="register">Create account</button></div></div></div></section>';
   const form=app.querySelector('[data-auth]'),notice=form.querySelector('[role=status]'),google=app.querySelector('[data-google]');
+  const agree=app.querySelector('[data-agree]');
+  // Nothing signs in until the box is ticked.
+  const needAgreement=e=>{if(agree.checked)return;e.preventDefault();e.stopImmediatePropagation();notice.textContent='Please agree to the Terms and Privacy Policy first.';agree.focus()};
+  google.addEventListener('click',needAgreement,true);
+  app.querySelector('.access-panel').addEventListener('submit',needAgreement,true);
   fetch('/api/auth/options').then(r=>r.json()).then(data=>{google.hidden=!data.google}).catch(()=>{});
   let mode;
   function choose(next){
@@ -2647,7 +2692,7 @@ function accountPage(page){
     const button=e.currentTarget;button.disabled=true;
     try{
       const result=await accountFetch('/api/auth/logout',{method:'POST'});if(!result.ok)throw Error();
-      profileGrant=null;tabWrite('sc-kids-mode','');tabWrite('sc-active-profile','');tabSession='';tabWrite('sc-auth-session','');tabWrite('sc-picked','');location.replace(location.pathname+'?signedout=1#profile');
+      profileGrant=null;tabWrite('sc-kids-mode','');tabWrite('sc-active-profile','');tabSession='';tabWrite('sc-auth-session','');tabWrite('sc-picked','');localStorage.removeItem('sc-offline');location.replace(location.pathname+'?signedout=1#profile');
     }catch{button.disabled=false;button.textContent='Retry logout'}
   };
   bindProfiles();
@@ -2727,6 +2772,8 @@ function reportPresence(){
 setInterval(reportPresence,120000);
 document.addEventListener('visibilitychange',reportPresence);
 await loadViewer();
+if(!navigator.onLine)window.history.replaceState(null,'','#downloads');
+addEventListener('offline',()=>{location.hash='#downloads'});
 checkEpisodes();setInterval(checkEpisodes,60000);document.addEventListener("visibilitychange",checkEpisodes);
 paintAccount();
 if(viewer&&!kidsMode()){
@@ -2793,3 +2840,4 @@ addEventListener('keydown',e=>{
   }
   if(best){e.preventDefault();best.focus();best.scrollIntoView({block:'nearest',inline:'nearest'})}
 });
+addEventListener('hashchange',()=>{if(!matchMedia('(prefers-reduced-motion: reduce)').matches)app.animate([{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],{duration:350,easing:'ease-out'})});
