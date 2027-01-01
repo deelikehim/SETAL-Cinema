@@ -1074,3 +1074,55 @@ body>header .desktop-profile-menu:not([hidden]){display:grid!important;position:
 .pin-pad button{height:60px;border-radius:16px;border:1px solid #ffffff25;background:#ffffff12;color:#fff;font-size:1.4rem;cursor:pointer}
 .pin-pad button[data-key=Clear]{font-size:.85rem}
 .pin-pad button:focus-visible{background:#fff;color:#000}
+
+/* Glossy cinema black */
+[data-theme=burgundy]{background:#050505;--paper:#fff;--muted:#b3b3b3}
+html[data-theme=burgundy] body,html[data-theme=burgundy] body:has(.discover-shelves){background:radial-gradient(ellipse 90% 55% at 50% -8%,#ffffff17,transparent 70%),linear-gradient(180deg,#181818,#0d0d0d 45%,#050505) fixed,#0b0b0b}
+html[data-theme=burgundy] :is(.panel,.report,.title-preview,dialog:not(.gate),.account-identity,.settings-manager,.account-links a,.access-panel,.user,.desktop-profile-menu,.pin-box){background:linear-gradient(160deg,#2b2b2b,#181818 38%,#0f0f0f);border-color:#ffffff14;box-shadow:inset 0 1px #ffffff1f,0 16px 40px #0009}
+html[data-theme=burgundy] body>header:not(:has(~x)){border-color:transparent}
+@media(min-width:900px){html[data-theme=burgundy] body>header{background:linear-gradient(90deg,#000,#0b0b0bf2)!important;box-shadow:12px 0 30px #0008}}
+.gate{background:#050505}
+.gate-stage::after{background:linear-gradient(transparent 45%,#050505 98%)}
+main img[data-poster-src],main a img{image-rendering:auto}
+
+/* Top buttons: icons only, no boxes */
+html body>header :is(.tools a,.tools button,#install-app){background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important}
+html body>header #install-app:not([hidden]){font-size:0!important;width:44px;height:44px;min-height:44px;padding:0!important;display:grid!important;place-items:center;align-self:center}
+html body>header #install-app::before{content:"";width:24px;height:24px;background:#fff;-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M12%203v11M7%209l5%205%205-5M5%2017v4h14v-4%27/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27black%27%20stroke-width%3D%272%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M12%203v11M7%209l5%205%205-5M5%2017v4h14v-4%27/%3E%3C/svg%3E") center/contain no-repeat}
+@media(min-width:900px){body>header #install-app:not([hidden]){align-self:flex-start!important;margin-left:10px!important}}
+/* Profile screen on wide screens: full-bleed art, profiles in one row */
+@media(min-aspect-ratio:1/1){
+.gate-stage{left:0}
+.gate-stage img{object-position:right top}
+.gate-stage img.wide{object-fit:cover;object-position:center 20%}
+.gate-stage::after{background:linear-gradient(90deg,#050505 8%,#050505b0 35%,transparent 70%),linear-gradient(transparent 45%,#050505 96%)}
+.gate-body{width:100%;box-sizing:border-box;justify-content:flex-end;padding:3vh 5vw 4vh}
+.gate-film{align-self:flex-start;text-align:left;max-width:55%}
+.gate-dots{justify-content:flex-start}
+.gate h1{margin:4vh 0 2vh}
+.gate-grid{display:flex;flex-wrap:wrap;gap:2vw}
+.gate-grid button{width:clamp(64px,min(9vw,15vh),170px)}
+}
+
+.hero [data-rotation]{display:none!important}
+/* Capital headings and controls in Times New Roman */
+html body :is(h1,h2,h3,h4,button,.btn,.chip,nav a,header a,summary,label,legend,footer a):not(.hero *){font-family:"Times New Roman",Times,serif!important;text-transform:uppercase!important;letter-spacing:.03em}
+/* Gentle motion */
+@media(prefers-reduced-motion:no-preference){
+html{scroll-behavior:smooth}
+:is(button,.btn,.chip,nav a){transition:transform .2s ease,background-color .2s,color .2s,opacity .2s}
+:is(button,.btn,.chip):active{transform:scale(.96)}
+.discover-shelves img{transition:transform .3s ease}
+@media(hover:hover){.discover-shelves a:hover img{transform:scale(1.04)}}
+.hero :is(.stage-image,.phone-art){animation:sc-fade .9s ease}
+dialog[open]:not(.gate){animation:sc-fade .25s ease}
+}
+@keyframes sc-fade{from{opacity:0}}
+/* Softer serif: lighter weight, airy spacing, warm off-white */
+html body :is(h1,h2,h3,h4,button,.btn,.chip,nav a,header a,summary,label,legend,footer a):not(.hero *){font-weight:400!important;letter-spacing:.09em!important;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
+html body :is(h1,h2,h3,h4){color:#ece7df;text-shadow:0 1px 12px #0008}
+
+.legal{text-align:left;max-height:40vh;overflow:auto;margin-bottom:10px}
+.legal h3{margin:12px 0 4px;font-size:1rem}
+.legal p{font-size:.95rem;line-height:1.5}
+.agree{display:flex;gap:10px;align-items:flex-start;text-align:left;margin:10px 0}

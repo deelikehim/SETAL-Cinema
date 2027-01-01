@@ -198,7 +198,7 @@ async function cineFetch(env,target,session,init,timeout){
     if(res){
       status=res.status;
       // Preserve content restrictions, account billing limits and range errors.
-      if(![401,408,500,502,503,504].includes(status)||res.headers.has('Retry-After')){
+      if(![401,402,403,408,429,500,502,503,504].includes(status)&&!(init.video&&res.ok&&!/^(video\/|application\/(octet-stream|mp4|force-download|x-download))/i.test(res.headers.get('Content-Type')||''))){
         await recordProvider(env,key,status);
         cineHealth.delete(key);
         return res;
@@ -206,7 +206,7 @@ async function cineFetch(env,target,session,init,timeout){
       await res.body?.cancel().catch(()=>{});
     }
     await recordProvider(env,key,status);
-    cineHealth.set(key,{status,until:Date.now()+(status===401?300000:12000)});
+    if(![402,403].includes(status))cineHealth.set(key,{status,until:Date.now()+(status===401?300000:12000)});
   }
   return new Response(null,{status});
 }
@@ -337,7 +337,7 @@ async function cinebase(url,request,env){
     const headers=new Headers();
     for(const name of ['Range','If-Range'])if(request.headers.has(name))headers.set(name,request.headers.get(name));
     const session=q.get('attempt')?.slice(0,64)||JSON.stringify([slug,season,episode,q.get('quality'),downloading]);
-    const media=await cineFetch(env,target,session,{method:request.method,headers,signal:request.signal,redirect:'follow'},15000);
+    const media=await cineFetch(env,target,session,{method:request.method,headers,signal:request.signal,redirect:'follow',video:true},15000);
     if(!media.ok||! /^(video\/|application\/(octet-stream|mp4|force-download|x-download))/i.test(media.headers.get('Content-Type')||'')){
       await media.body?.cancel();
       cineMetadata.delete(details.href);
@@ -391,7 +391,7 @@ async function sessionIdentity(request,env){
   const token=sessionToken(request);
   if(!/^[a-f0-9]{64}$/.test(token))return null;
   await initAuth(env.DB);
-  return env.DB.prepare('SELECT COALESCE(l.owner,a.id) AS id,a.id AS accountId,a.email,a.name FROM sc_login_sessions s JOIN sc_login_accounts a ON a.id=s.owner LEFT JOIN sc_owner_links l ON l.account=a.id WHERE s.token=? AND s.expires>? AND NOT EXISTS(SELECT 1 FROM sc_disabled WHERE account=a.id)').bind(await digest(token),Date.now()).first();
+  return env.DB.prepare('SELECT COALESCE(l.owner,a.id) AS id,a.id AS accountId,a.email,a.name,a.method FROM sc_login_sessions s JOIN sc_login_accounts a ON a.id=s.owner LEFT JOIN sc_owner_links l ON l.account=a.id WHERE s.token=? AND s.expires>? AND NOT EXISTS(SELECT 1 FROM sc_disabled WHERE account=a.id)').bind(await digest(token),Date.now()).first();
 }
 async function passwordHash(password,salt){
   const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);
@@ -538,7 +538,9 @@ async function authRoute(request,env,path){
 }
 
 function isManager(identity,env){
-  return !!identity?.accountId&&identity.accountId===env.SETAL_MANAGER_ACCOUNT_ID;
+  // Email admins must sign in with Google: password sign-up does not prove who owns an address.
+  const admins=['divineagbonkhina@gmail.com','agbonkhinadivine@gmail.com'];
+  return !!identity?.accountId&&(identity.accountId===env.SETAL_MANAGER_ACCOUNT_ID||(identity.method==='google'&&admins.includes(String(identity.email).toLowerCase())));
 }
 async function accountSupport(request,env,url){
   const user=await sessionIdentity(request,env);

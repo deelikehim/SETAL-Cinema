@@ -68,7 +68,7 @@ for(const elapsed of [0,8,96]){
 }
 assert.match(alerts[0][1],/afternoon/);
 assert.match(alerts[1][1],/Tonight/);
-assert.equal(alerts[2][0],'SETAL Cinema');
+assert.equal(alerts[2][0],'SCinema');
 console.log('Passed four-day schedule, separate day/night pushes, history matching, deduplication, and skipped slots');
 const evening=start+6*hour;
 const save=(name,item,at)=>sql.prepare("INSERT INTO viewer_library VALUES(?,'watched',?,?)").run(name,JSON.stringify(item),at);

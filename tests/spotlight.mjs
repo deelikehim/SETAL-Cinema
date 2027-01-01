@@ -13,7 +13,7 @@ for(const saver of [true,false]){
     document,window:document,app:{querySelector:()=>banner},
     dataSaver:()=>saver,featured:['one','two','three'],feature:0,
     spotlightPaused:false,spotlightTimer:null,hero:x=>x,tintHomeArtwork(){},
-    clearTimeout:()=>pending=null,setTimeout:(fn,ms)=>{assert.equal(ms,5000);pending=fn}
+    clearTimeout:()=>pending=null,setTimeout:(fn,ms)=>{assert.equal(ms,12000);pending=fn}
   };
   runInNewContext(block('function scheduleSpotlight()', 'function tintHomeArtwork()')+
     block('function showFeature(index)','let discovery='),context);

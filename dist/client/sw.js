@@ -80,7 +80,7 @@ self.addEventListener('fetch',event=>{
 const offlinePage = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#09090c"><title>No connection · SETAL Cinema</title>
+<meta name="theme-color" content="#09090c"><title>No connection · SCinema</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;color:#fff;background:#09090c;font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;min-height:100svh;text-align:center;padding:32px 20px;background-image:radial-gradient(ellipse at 50% 37%,#43122580,transparent 55%)}
@@ -120,7 +120,7 @@ async function retry(){
   try{
     const result=await fetch(location.href,{method:'HEAD',cache:'no-store',signal:controller.signal});
     if(result.ok){location.reload();return}
-    message.textContent='SETAL Cinema is unavailable. Try again shortly.';
+    message.textContent='SCinema is unavailable. Try again shortly.';
   }catch{
     message.textContent='Still offline. Check your connection and try again.';
   }finally{
@@ -129,10 +129,27 @@ async function retry(){
 }
 window.addEventListener('online',retry);
 </script></body></html>`;
-self.addEventListener('fetch', event => {
-  const url=new URL(event.request.url);
-  if(event.request.mode!=='navigate'||event.request.method!=='GET'||url.origin!==self.location.origin||!['/','/index.html'].includes(url.pathname))return;
-  event.respondWith(fetch(event.request).catch(()=>new Response(offlinePage,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}})));
+// Keep the app itself on the device so it opens without internet.
+const SHELL='sc-shell-v1';
+const shellFiles=['/','/style.css?v=125','/app.js?v=127','/sports.js?v=114','/install.js','/catalog.json','/manifest.webmanifest','/cinema-192.png'];
+self.addEventListener('install',event=>{
+  event.waitUntil(caches.open(SHELL).then(cache=>Promise.allSettled(shellFiles.map(file=>cache.add(file)))));
+});
+self.addEventListener('fetch',event=>{
+  const url=new URL(event.request.url),request=event.request;
+  if(request.method!=='GET'||url.origin!==self.location.origin||request.headers.has('Range')||url.pathname.startsWith('/api/')||url.pathname.startsWith('/local-video/'))return;
+  const page=request.mode==='navigate';
+  if(page&&!['/','/index.html'].includes(url.pathname))return;
+  // Network first, so updates arrive; the saved copy is used only when that fails.
+  event.respondWith(fetch(request).then(response=>{
+    if(response.status===200){const copy=response.clone();event.waitUntil(caches.open(SHELL).then(cache=>cache.put(page?'/':request,copy)))}
+    return response;
+  }).catch(async()=>{
+    const cache=await caches.open(SHELL);
+    const saved=await cache.match(page?'/':request)||(!page&&await cache.match(request,{ignoreSearch:true}));
+    if(saved)return saved;
+    return page?new Response(offlinePage,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}}):Response.error();
+  }));
 });
 
 self.addEventListener('push',event=>{
@@ -149,7 +166,7 @@ self.addEventListener('push',event=>{
       });
     }
     const facts=[pick?.genre?.split(',')[0],Number(pick?.rating)>0?'★ '+pick.rating:''].filter(Boolean);
-    const title=pick?.title?'Made Just for You · '+pick.title:'SETAL Cinema';
+    const title=pick?.title?'Made Just for You · '+pick.title:'SCinema';
     const body=pick?.title?[facts.join('  ·  '),new Date(pick.slot).getUTCHours()===11?'Your afternoon pick is here.':'Tonight’s pick is ready.'].filter(Boolean).join('\n'):'Open your profile to see your picks.';
     await self.registration.showNotification(title,{body,icon:'/cinema-192.png',image:pick?.photo,tag:'sc-premieres',data:{target:'#notifications'}});
   })());
