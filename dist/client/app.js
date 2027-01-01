@@ -591,11 +591,23 @@ app.addEventListener('error',event=>{
 function detailLink(x,t='overview'){return '#title/'+key(x)+'/'+t}
 // Native lazy loading can look several screens ahead, including along horizontal rows.
 const posterSelector='img[data-poster-src]';
-// Use the full-size cover where a card is bigger than the saved copy; fall back if it fails.
+// Sharp posters without the memory cost: ask for the size on screen, and let go of ones far away.
+const blank='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+let covers;
+const releaser=new IntersectionObserver(entries=>{for(const {target:img,isIntersecting} of entries){
+  if(!img.isConnected){releaser.unobserve(img);continue}
+  const want=isIntersecting?img.dataset.sharp:blank;
+  if(img.getAttribute('src')!==want)img.src=want;
+}},{rootMargin:'600px'});
 function sharpen(img,src){
-  const full=!dataSaver()&&img.clientWidth*devicePixelRatio>240&&[...records.values()].find(x=>x.poster===src)?.cover;
-  const url=full&&full.height>full.width&&safe(full.url);
-  if(url){img.onerror=()=>{img.onerror=null;img.src=src};img.src=url}else img.src=src;
+  if(!covers||!covers.has(src))covers=new Map([...records.values()].map(x=>[x.poster,x.cover?.url]));
+  const full=safe(covers.get(src))||src;
+  let want=src;
+  if(!dataSaver()&&/^https:\/\/[\w-]+\.aoneroom\.com\/[^?]+$/.test(full))
+    want=full+'?x-oss-process=image/resize,w_'+Math.min(720,Math.max(240,Math.ceil(img.clientWidth*Math.min(devicePixelRatio,2)/80)*80));
+  img.dataset.sharp=want;
+  img.onerror=()=>{if(img.dataset.sharp!==src){img.dataset.sharp=src;img.src=src}};
+  img.src=want;releaser.observe(img);
 }
 function loadPoster(img){
   if(!img.isConnected||!img.dataset.posterSrc)return;
@@ -773,7 +785,7 @@ const phoneCategories='<nav class="phone-categories" aria-label="Browse categori
    ['k-dramas','K-Dramas'],['anime','Anime'],['made-in-africa','Made in Africa'],['made-in-asia','Made in Asia']]
     .map(([page,label])=>'<a href="#'+page+'">'+label+'</a>').join('')+
   '<a class="studio-link" href="https://setalstudio.pages.dev/">Design a website <span aria-hidden="true">↗</span></a></nav>';
-function hero(x,spot){if(spot&&phoneHome.matches)return mobileSpotlight(x);if(spot && document.documentElement.dataset.theme!=="classic")return glassSpotlight(x);let bg=landscapeArt(x);let title=esc(x.title);return '<section class="hero"><img class="heroPic" src="'+esc(bg)+'" alt=""><div class="heroContent"><div class="eyebrow">'+(spot?'In the spotlight':kind(x)+' details')+'</div><h1>'+title+'</h1>'+meta(x)+'<p class="summary">'+esc(x.description||synopses[x.title]||[x.countryName,tags(x).join(' · ')].filter(Boolean).join('　|　'))+'</p><div class="actions"><a class="btn primary" href="'+detailLink(x,spot?'overview':'watch')+'">'+icon('play')+(spot?'Explore title':'Playback options')+'</a>'+watchBtn(x)+'</div></div>'+(spot?'<div class="dots"><button class="rotation" data-rotation aria-label="'+(spotlightPaused?'Resume spotlight':'Pause spotlight')+'">'+rotationIcon()+'</button>'+featured.map((f,i)=>'<button data-feature="'+i+'" class="'+(i===feature?'sel':'')+'" aria-label="Feature '+esc(f.title)+'" aria-pressed="'+(i===feature)+'"><img alt="" src="'+esc(f.back||pic(f))+'"></button>').join('')+'</div>':'')+'</section>'}
+function hero(x,spot){if(spot&&phoneHome.matches)return mobileSpotlight(x);if(spot && document.documentElement.dataset.theme!=="classic")return glassSpotlight(x);let bg=landscapeArt(x);let title=esc(x.title);return '<section class="hero"><img class="heroPic" src="'+esc(bg)+'" alt=""><div class="heroContent"><div class="eyebrow">'+(spot?'In the spotlight':kind(x)+' details')+'</div><h1>'+title+'</h1>'+meta(x)+'<p class="summary">'+esc(x.description||synopses[x.title]||[x.countryName,tags(x).join(' · ')].filter(Boolean).join('　|　'))+'</p><div class="actions"><a class="btn primary" href="'+detailLink(x,spot?'overview':'watch')+'">'+icon('play')+(spot?'Explore title':'Play Now')+'</a>'+watchBtn(x)+'</div></div>'+(spot?'<div class="dots"><button class="rotation" data-rotation aria-label="'+(spotlightPaused?'Resume spotlight':'Pause spotlight')+'">'+rotationIcon()+'</button>'+featured.map((f,i)=>'<button data-feature="'+i+'" class="'+(i===feature?'sel':'')+'" aria-label="Feature '+esc(f.title)+'" aria-pressed="'+(i===feature)+'"><img alt="" src="'+esc(f.back||pic(f))+'"></button>').join('')+'</div>':'')+'</section>'}
 const collectionNames={'made-in-africa':'Made in Africa','made-in-asia':'Made in Asia','k-dramas':'K-Dramas'};
 const productionCountries={
   'made-in-africa':'Algeria|Angola|Benin|Botswana|Burkina Faso|Burundi|Cabo Verde|Cameroon|Central African Republic|Chad|Comoros|Democratic Republic of the Congo|Republic of the Congo|Côte d’Ivoire|Djibouti|Egypt|Equatorial Guinea|Eritrea|Eswatini|Ethiopia|Gabon|Gambia|Ghana|Guinea|Guinea-Bissau|Kenya|Lesotho|Liberia|Libya|Madagascar|Malawi|Mali|Mauritania|Mauritius|Morocco|Mozambique|Namibia|Niger|Nigeria|Rwanda|São Tomé and Príncipe|Senegal|Seychelles|Sierra Leone|Somalia|South Africa|South Sudan|Sudan|Tanzania|Togo|Tunisia|Uganda|Zambia|Zimbabwe|Western Sahara'.split('|'),
@@ -1095,6 +1107,21 @@ function taste(rows){
   return {seen,favorites,score:x=>tags(x).reduce((n,g)=>n+(favorites.find(([name])=>name===g.trim())?.[1]||0),0)};
 }
 function personalMovies(){
+  const all=matchingMovies(),period=Math.floor(Date.now()/3456e5);
+  const where='sc-foryou:'+(viewer?.active.id||'guest'),sign=String(viewer?.preferred||'');
+  let saved={};try{saved=JSON.parse(localStorage.getItem(where))||{}}catch{}
+  if(saved.period!==period||saved.sign!==sign){
+    const past=(saved.past||[]).concat(saved.ids||[]).slice(-160),old=new Set(past);
+    const mix=x=>{let h=2166136261;for(const c of period+id(x))h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0};
+    const fresh=all.filter(x=>!old.has(id(x))).slice(0,120).sort((a,b)=>mix(a)-mix(b));
+    const ids=[...fresh,...all.filter(x=>old.has(id(x)))].slice(0,40).map(id);
+    saved={period,sign,ids,past};
+    if(ids.length)try{localStorage.setItem(where,JSON.stringify(saved))}catch{}
+  }
+  const byId=new Map(all.map(x=>[id(x),x]));
+  return saved.ids.map(i=>byId.get(i)).filter(Boolean);
+}
+function matchingMovies(){
   const {seen,favorites,score:learned}=taste(watched);
   const recent=new Map();
   for(const [i,{item}] of watched.slice(0,15).entries()){
@@ -1336,8 +1363,45 @@ function unseen(list){
   const done=new Set((viewer?.entries||[]).filter(e=>e.item?.finished).map(e=>id(e.item)));
   return list.filter(x=>!done.has(id(x))&&!savedTitles.has(id(x)));
 }
+const classicTitles=['Titanic','Avatar','The Dark Knight','Gladiator','Inception','Jurassic Park','Avengers: Endgame','The Matrix','Forrest Gump','Interstellar','The Lion King','Joker','The Godfather','Terminator 2: Judgment Day','The Shawshank Redemption','Braveheart','Top Gun','Home Alone','Bad Boys','Rush Hour'];
+const classics=new Set();let classicsTask;
+// The home catalogue holds mostly new films, so look the famous ones up by name.
+function loadClassics(){
+  return classicsTask||=(async()=>{
+    const clean=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+    for(let i=0;i<classicTitles.length;i+=4)await Promise.all(classicTitles.slice(i,i+4).map(async title=>{
+      try{
+        const result=await request('search',{keyword:title,page:1,perPage:10});
+        const hit=arr(result,['items','subjectList','results']).filter(t=>t.subjectId&&Number(t.subjectType)===1&&clean(t.title)===clean(title)&&!adultMovie(t))
+          .sort((a,b)=>(Number(b.imdbRatingCount)||0)-(Number(a.imdbRatingCount)||0))[0];
+        if(hit){remember({...hit,subjectId:String(hit.subjectId)});classics.add(String(hit.subjectId))}
+      }catch{}
+    }));
+    if(!classics.size)classicsTask=null;
+    else if((location.hash.slice(1)||'home')==='home'){const y=scrollY;route();window.scrollTo(0,y)}
+  })();
+}
+// Category picker, so nobody has to scroll to find a section.
+function openCategories(){
+  const box=document.createElement('dialog');box.className='cats';
+  box.innerHTML='<h2>Categories</h2><div>'+[['movies','Movies'],['series','Shows'],['new-releases','New Releases'],['cartoons','Cartoons'],['made-in-africa','Made in Africa'],['made-in-asia','Made in Asia'],['k-dramas','K-Dramas'],['anime','Anime']].map(([k,n])=>'<a class="btn" href="#'+k+'">'+n+'</a>').join('')+'<button type="button" class="btn" data-gold>Old Is Gold</button></div><button type="button" class="btn" data-close>Close</button>';
+  const shut=()=>{box.close();box.remove()};
+  box.oncancel=()=>box.remove();
+  box.onclick=e=>{
+    if(e.target===box||e.target.closest('[data-close],a'))return shut();
+    if(!e.target.closest('[data-gold]'))return;
+    shut();if((location.hash.slice(1)||'home')!=='home'){location.hash='#home'}
+    setTimeout(()=>[...app.querySelectorAll('h2')].find(h=>h.textContent==='Old Is Gold')?.closest('section')?.scrollIntoView({behavior:'smooth'}),300);
+  };
+  document.body.append(box);box.showModal();box.querySelector('a').focus();
+}
+addEventListener('click',e=>{if(e.target.closest('[data-categories]'))openCategories()});
+const catButton=document.createElement('button');
+catButton.type='button';catButton.className='cat-nav';catButton.dataset.categories='';catButton.textContent='Categories';
+document.querySelector('body>header .home-links')?.append(catButton);
 function oldGold(){
-  return unseen([...records.values()].filter(x=>Number(x.subjectType)===1&&pic(x)&&Number(x.imdbRatingValue)>=7.5&&Number(x.imdbRatingCount)>=50000))
+  loadClassics();
+  return unseen([...records.values()].filter(x=>Number(x.subjectType)===1&&pic(x)&&(classics.has(String(x.subjectId))||(Number(x.imdbRatingValue)>=7&&Number(x.imdbRatingCount)>=10000))))
     .sort((a,b)=>b.imdbRatingCount-a.imdbRatingCount);
 }
 function forYou(list){
@@ -1426,7 +1490,7 @@ function kidsRoute(page,arg,tab,rev){
 function landing(){
   if(kidsMode()){kidsHome();return}
   app.innerHTML='<div class="home-light" aria-hidden="true"><img class="home-ambient" alt=""></div>'+phoneCategories+homeSpotlight()+'<div class="body discover-shelves">'+
-    shelf('New Releases',forYou(browseTitles('new-releases')).slice(0,40),'new-releases')+
+    '<button type="button" class="btn cat-phone" data-categories>Categories</button>'+shelf('New Releases',forYou(browseTitles('new-releases')).slice(0,40),'new-releases')+
     madeForYou()+shelf('Trending now',forYou(browseTitles('trending').filter(match)).slice(0,40),'trending',true)+
     resumeRail()+picksRail()+rankedRail()+'<a class="chip" href="#upcoming">Coming soon · Set release reminders →</a>'+
     ['movies','series','cartoons','made-in-africa','made-in-asia','k-dramas','anime'].map(k=>shelf(browseNames[k],forYou(browseTitles(k)).slice(0,40),k)+(k==='made-in-asia'?shelf('Old Is Gold',forYou(oldGold()).slice(0,40),'old-is-gold').replace(/<a[^>]*href="#old-is-gold"[^>]*>[^<]*<\/a>/,''):'')).join('')+footer+'</div>';
@@ -1434,8 +1498,16 @@ function landing(){
   tintHomeArtwork();announceReleases();
 }
 function searchPage(){app.innerHTML='<section class="page"><h1>Search</h1><input id="query" type="search" aria-label="Search movies and series" placeholder="Search movies and series…" value="'+esc(lastQuery)+'"><div id="results"></div></section>';paintResults();let q=document.querySelector('#query');q.focus();q.oninput=()=>{lastQuery=q.value;runSearch()}}
-function paintResults(){let el=document.querySelector('#results');if(el)el.innerHTML=(searchState?'<p class="hint" style="margin-bottom:16px">'+esc(searchState)+'</p>':'')+grid(results,'No matching titles. Try another name.')}
-function runSearch(){clearTimeout(timer);let ticket=++lookup,q=lastQuery.trim().toLowerCase();results=[...records.values()].filter(x=>!q||x.title.toLowerCase().includes(q)).slice(0,q?80:12);searchState=q?'Searching…':'Browse titles';paintResults();if(!q)return;timer=setTimeout(async()=>{try{let j=await request('search',{keyword:lastQuery.trim(),page:1,perPage:40});if(ticket!==lookup)return;let found=arr(j,['items','results','subjectList']);found.forEach(remember);results=[...new Map([...found,...results].map(x=>[id(x),records.get(id(x))])).values()];searchState=results.length+' results'}catch{if(ticket!==lookup)return;searchState='Live search is unavailable. Showing matches from the saved catalog.'}paintResults()},300)}
+const explicit=/\b(porn\w*|xxx|erotic\w*|nude\w*|hentai)\b/i;
+function paintResults(){results=results.filter(x=>!adultMovie(x)&&!explicit.test(x.title||''));let el=document.querySelector('#results');if(el)el.innerHTML=(searchState?'<p class="hint" style="margin-bottom:16px">'+esc(searchState)+'</p>':'')+grid(results,'No matching titles. Try another name.')}
+function runSearch(){clearTimeout(timer);let ticket=++lookup,q=lastQuery.trim().toLowerCase();
+if(/^(19|20)\d\d$/.test(q)){
+  // A year shows well-known titles from that year, not every file with the number in its name.
+  const popular=[...records.values()].filter(x=>Number(x.imdbRatingCount)>=500).sort((a,b)=>b.imdbRatingCount-a.imdbRatingCount);
+  const ofYear=popular.filter(x=>year(x)===q);
+  results=(ofYear.length?ofYear:popular).slice(0,60);searchState=ofYear.length?'Popular in '+q:'Nothing popular from '+q+' yet. Popular now:';paintResults();return;
+}
+results=[...records.values()].filter(x=>!q||x.title.toLowerCase().includes(q)).slice(0,q?80:12);searchState=q?'Searching…':'Browse titles';paintResults();if(!q)return;timer=setTimeout(async()=>{try{let j=await request('search',{keyword:lastQuery.trim(),page:1,perPage:40});if(ticket!==lookup)return;let found=arr(j,['items','results','subjectList']);found.forEach(remember);results=[...new Map([...found,...results].map(x=>[id(x),records.get(id(x))])).values()];searchState=results.length+' results'}catch{if(ticket!==lookup)return;searchState='Live search is unavailable. Showing matches from the saved catalog.'}paintResults()},300)}
 function mediaOptions(response,watch){
   const options=new Map();
   let preferred='';
@@ -1471,7 +1543,7 @@ function overview(x){
   const details=facts.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('');
   return '<section class="title-feature">'+(artwork?featurePhoto(x,'title-backdrop'):'')+
     '<div class="title-copy">'+filmLabel(x)+'<h1>'+wordmark(x)+'</h1><p class="film-facts">'+filmFacts(x)+'</p><div class="marquee-badges">'+filmBadges(x)+'</div>'+'<section aria-label="About"><p class="title-description" data-plot>'+esc(description||'Loading synopsis…')+'</p></section>'+
-    '<dl class="title-facts">'+details+'</dl><div class="actions"><a class="btn primary" href="'+detailLink(x,'watch')+'">'+icon('play')+'Playback options</a>'+
+    '<dl class="title-facts">'+details+'</dl><div class="actions"><a class="btn primary" href="'+detailLink(x,'watch')+'">'+icon('play')+'Play Now</a>'+
     watchBtn(x)+'<a class="btn" href="'+detailLink(x,'downloads')+'">Download options</a>'+
     (trailer?'<button class="btn" data-trailer>'+icon('play')+'Play trailer</button>':'')+'</div></div><div class="title-rails artwork-picks">'+picksRail(x)+'</div></section>';
 }
@@ -2062,7 +2134,7 @@ function detail(x,tab,rev){if(tab==='overview'){titleOverview(x);return}const se
 }
 const playRequested=tab==='watch'&&nextPlaybackHash===location.hash;
 nextPlaybackHash=null;
-let current=0;async function load(){let token=++current,se=series?document.querySelector('#season').value:0,ep=series?document.querySelector('#ep').value:0,el=document.querySelector('#sources');el.innerHTML=tab==='watch'?artworkPlaceholder(x):'<p>Checking availability…</p>';try{if(!x.subjectId)await resolveCollectionMovie(x);if(!x.detailPath){let d=await request('detail',{subjectId:String(x.subjectId)});let rec=nodes(d).flatMap(n=>[n.subject,n.detail,n]).find(y=>y?.detailPath&&(!y.subjectId||String(y.subjectId)===String(x.subjectId)));if(!rec)throw Error('This title’s detail path is unavailable.');x.detailPath=rec.detailPath;remember(x)}const query=new URLSearchParams({subjectId:String(x.subjectId),detailPath:x.detailPath,season:se,episode:ep});
+let current=0;async function load(){let token=++current,se=series?document.querySelector('#season').value:0,ep=series?document.querySelector('#ep').value:0,el=document.querySelector('#sources');el.innerHTML=tab==='watch'?artworkPlaceholder(x):'<div class="skeleton sk-mini" role="status" aria-label="Loading"><i></i><i></i><i></i></div>';try{if(!x.subjectId)await resolveCollectionMovie(x);if(!x.detailPath){let d=await request('detail',{subjectId:String(x.subjectId)});let rec=nodes(d).flatMap(n=>[n.subject,n.detail,n]).find(y=>y?.detailPath&&(!y.subjectId||String(y.subjectId)===String(x.subjectId)));if(!rec)throw Error('This title’s detail path is unavailable.');x.detailPath=rec.detailPath;remember(x)}const query=new URLSearchParams({subjectId:String(x.subjectId),detailPath:x.detailPath,season:se,episode:ep});
 const response=await fetch('/api/cinebase/options?'+query);
 if(!response.ok)throw Error('CineBase is unavailable.');
 const data=await response.json();
