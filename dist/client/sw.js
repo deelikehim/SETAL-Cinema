@@ -131,7 +131,7 @@ window.addEventListener('online',retry);
 </script></body></html>`;
 // Keep the app itself on the device so it opens without internet.
 const SHELL='sc-shell-v1';
-const shellFiles=['/','/style.css?v=125','/app.js?v=127','/sports.js?v=114','/install.js','/catalog.json','/manifest.webmanifest','/cinema-192.png'];
+const shellFiles=['/','/style.css?v=127','/app.js?v=130','/sports.js?v=114','/install.js','/catalog.json','/manifest.webmanifest','/cinema-192.png'];
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(SHELL).then(cache=>Promise.allSettled(shellFiles.map(file=>cache.add(file)))));
 });

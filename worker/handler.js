@@ -319,6 +319,15 @@ async function cinebase(url,request,env){
       }
     }
     if(url.pathname==='/api/cinebase/options'){
+      // Ask the file host for the size (one byte only) when the provider gives none.
+      await Promise.all([...qualities].filter(([label,link])=>!sizesMB[label]&&/^https:\/\/([a-z0-9-]+\.)+hakunaymatata\.com\//i.test(link)).slice(0,6).map(async([label,link])=>{
+        try{
+          const probe=await fetch(link,{headers:{Range:'bytes=0-0'},signal:AbortSignal.timeout(4000)});
+          const total=Number(probe.status===206?probe.headers.get('Content-Range')?.split('/')[1]:probe.ok&&probe.headers.get('Content-Length'));
+          await probe.body?.cancel();
+          if(total>1048576&&!/text|json/i.test(probe.headers.get('Content-Type')||''))sizesMB[label]=Math.round(total/104857.6)/10;
+        }catch{}
+      }));
       const seasons=(Array.isArray(data.available_seasons)?data.available_seasons:[])
         .map(row=>({season:Number(row.season),episodes:Number(row.maxEp)}))
         .filter(row=>Number.isSafeInteger(row.season)&&row.season>0&&Number.isSafeInteger(row.episodes)&&row.episodes>0)
